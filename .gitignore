@@ -1,0 +1,40 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+*.pem
+*.key
+
+# Virtual environments, cached downloads, generated code and logs
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+unsloth_compiled_cache/
+*.log
+*.egg-info/
+
+# Training runs and model weights. Publish only curated benchmark results.
+artifacts/
+outputs/
+checkpoint-*/
+mlruns/
+wandb/
+runs/
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.ckpt
+*.bin
+
+node_modules/
+dist/
+coverage/
+.DS_Store
+Thumbs.db
