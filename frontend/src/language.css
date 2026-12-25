@@ -1,0 +1,87 @@
+/* Dock next to the active workspace, or use the browser's modal layer on phones. */
+.language-panel {
+  --gutter:22px;
+  position:relative;inset:auto;margin:0;padding:0;
+  width:clamp(354px,29vw,430px);max-width:100vw;height:100%;max-height:none;min-height:0;
+  background:#fff;color:var(--ink);border:0;border-left:1px solid var(--line);overflow:hidden;
+}
+.language-panel[open] {animation:open-guide .2s ease-out}
+.language-panel:modal {
+  position:fixed;inset:0 0 0 auto;width:min(410px,calc(100vw - 20px));height:100dvh;
+  --gutter:18px;box-shadow:-12px 0 60px #102f261a;
+}
+.language-panel::backdrop {background:#112e2757}
+@keyframes open-guide {
+  from {transform:translateX(100%)}
+  to {transform:translateX(0)}
+}
+.guide-inner,.language-panel [role=tabpanel]:not([hidden]),.language-panel .dict {
+  display:flex;flex-direction:column;min-height:0;flex:1
+}
+.guide-inner {height:100%;padding-bottom:env(safe-area-inset-bottom)}
+.guide-head,.guide-tabs,.guide-tabs button,.guide-tabs span,.dict-tools,.dict-columns,
+.words>div,.rule h3,.rule h3 span {display:flex;align-items:center}
+.guide-head {
+  min-height:61px;padding:0 14px 0 var(--gutter);gap:10px;
+  border-bottom:1px solid #e6ece8;color:var(--green)
+}
+.guide-head h2 {color:var(--ink);font-weight:730;font-size:16px;letter-spacing:-.4px}
+.guide-head button {margin-left:auto}
+.guide-tabs {padding:0 var(--gutter);gap:24px;border-bottom:1px solid var(--line)}
+.guide-tabs button {
+  min-height:49px;gap:7px;margin-bottom:-1px;border-bottom:2px solid transparent;
+  padding:2px 0 0;color:var(--muted);font-size:13px;font-weight:690
+}
+.guide-tabs span {
+  min-width:21px;padding:2px 6px;border-radius:6px;justify-content:center;
+  font-size:11px;font-weight:700;background:var(--side)
+}
+.guide-tabs button:hover,.guide-tabs [aria-selected=true] {color:var(--green)}
+.guide-tabs [aria-selected=true] {border-color:var(--green)}
+.guide-tabs [aria-selected=true] span {background:var(--mint)}
+.guide-scroll {
+  overflow:auto;overscroll-behavior:contain;flex:1;min-height:0;
+  padding:0 var(--gutter);scrollbar-width:thin;scrollbar-color:#cdd9d4 transparent
+}
+.guide-scroll:focus-visible {outline-offset:-3px}
+.guide-scroll>.small {font-size:13px;margin:17px 0 22px}
+.dict-tools {padding:18px var(--gutter) 14px;gap:8px;align-items:stretch}
+.dict-tools .search {min-width:0;flex:1;gap:8px;padding:9px 10px;border-radius:9px}
+.dict-tools .search input {width:100%;font-size:13px;font-weight:560}
+.dict-tools .select select {padding:8px 26px 8px 10px;font-size:12px;font-weight:650}
+.dict-tools .select svg {right:7px}
+.dict-columns,.dict-count {font-size:12px;font-weight:640;color:var(--muted)}
+.dict-columns {padding:6px var(--gutter) 9px;border-bottom:1px solid var(--line);justify-content:space-between}
+.dict-count {padding:12px var(--gutter);border-top:1px solid var(--line);background:#fafcfb}
+.words>div {
+  justify-content:space-between;gap:10px;min-height:42px;padding:9px 0;
+  font-size:14px;font-weight:600;border-bottom:1px solid #ebefed
+}
+.words code,.rule code {color:var(--green);font-size:13px}
+.empty-words {text-align:center;padding:32px 0;font-size:14px}
+.empty-words button {margin-top:6px;color:var(--green);font-weight:680}
+.empty-words button:hover {text-decoration:underline}
+
+.rule {border-top:1px solid var(--line);padding:17px 0}
+.rule h3 {font-size:15px;gap:9px}
+.rule h3 span {font:500 12px var(--mono);color:var(--green)}
+.rule .text-link {font-size:12px;gap:4px;padding-block:5px;font-weight:690}
+.rule .text-link:hover {text-decoration:underline}
+.rule p {font-size:13px;margin:4px 0 10px}
+.rule-example {
+  background:#f3f8f5;padding:11px 13px;border-radius:10px;
+  font-size:13px;font-weight:610;line-height:1.55
+}
+.rule-example code {display:block;margin-top:3px;font-weight:450}
+@media(max-width:860px) {
+  .guide-head {min-height:58px}
+  .dict-tools .search input {font-size:16px}
+  .dict-tools .search input::placeholder {font-size:13px}
+}
+@media(max-width:370px) {
+  .language-panel:modal {--gutter:14px;width:calc(100vw - 10px)}
+  .dict-tools {flex-wrap:wrap}
+  .dict-tools .search {flex-basis:100%}
+  .dict-tools .select {width:100%}
+  .guide-tabs {gap:18px}
+}
