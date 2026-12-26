@@ -6,19 +6,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$useLive = -not $Recorded
-if ($useLive) {
-    foreach ($file in @(
-        'backend\.venv\Scripts\python.exe'
-        'artifacts\main\lora\adapter_model.safetensors'
-        'artifacts\main\qlora\adapter_model.safetensors'
-    )) {
-        if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $file) -PathType Leaf)) {
-            Write-Host "Missing $file. Using the saved benchmark."
-            $useLive = $false
-            break
-        }
-    }
+$python = Join-Path $PSScriptRoot 'backend\.venv\Scripts\python.exe'
+$useLive = $false
+if (!$Recorded -and (Test-Path -LiteralPath $python -PathType Leaf)) {
+    $models = & $python -c "from serve import available_models; print(', '.join(available_models()))"
+    $useLive = ($LASTEXITCODE -eq 0 -and !!$models)
+    if ($useLive) { Write-Host "Available on GPU: $models" }
 }
 
 $mode = if ($useLive) { 'live translations' } else { 'recorded results' }

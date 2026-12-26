@@ -1,0 +1,130 @@
+/* Two training schedules share the same model picker and use separate reports. */
+.training-views {display:flex;gap:6px;margin-bottom:18px;align-items:center}
+.training-views a {
+  font-size:13px;font-weight:680;line-height:1.35;padding:9px 14px;
+  color:var(--quiet);border:1px solid transparent;border-radius:8px;
+}
+.training-views a:hover {background:#e8eeea}
+.training-views a[aria-current] {background:#e1f3eb;border-color:#b6dace;color:#09644d;font-weight:780}
+.epoch-grid {display:grid;grid-template-columns:1.57fr 1fr;gap:20px;scroll-margin-top:12px}
+.epoch-grid+.epoch-comparison,.epoch-comparison+.epoch-grid {margin-top:20px}
+.epoch-chart {display:flex;flex-direction:column}
+.epoch-study .section-head {gap:12px;flex-wrap:wrap}
+.epoch-chart .section-head+p {min-height:42px}
+.curve-values,.checkpoint-controls,.curve-values>span,.validation-note .text-link {
+  display:flex;align-items:center;gap:8px
+}
+.curve-values {flex-wrap:wrap;gap:8px 26px;margin:17px 0 0;font-size:13px;font-weight:650}
+.curve-values b {font:500 14px var(--mono);letter-spacing:-.3px}
+.curve-values i {width:9px;height:9px}
+.curve-values>span+span i {border-radius:2px}
+.curve {
+  position:relative;min-height:170px;flex:1;margin:24px 4px 44px 48px;
+  font:500 12px var(--mono);color:var(--muted)
+}
+.log-curve {margin-left:60px}
+.curve-grid {position:absolute;width:100%;height:1px;background:#e4ece8}
+.curve-grid span {position:absolute;right:calc(100% + 9px);transform:translateY(-50%)}
+.curve-guide {position:absolute;inset-block:0;border-left:1px dashed #75a797}
+.curve>svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.curve-hit {position:absolute;inset-block:0 -30px;color:inherit;border-radius:5px}
+.curve-hit>span {position:absolute;inset-block:0 30px}
+.curve-hit i,.curve-hit b {position:absolute;transform:translate(-50%,-50%)}
+.curve-hit i {width:9px;height:9px;border:2px solid currentColor;background:white}
+.curve-hit i+i {border-radius:2px}
+.curve-hit b {
+  display:grid;place-items:center;top:calc(100% + 20px);
+  border-radius:6px;width:28px;height:24px;font-weight:500;
+}
+.curve-hit[aria-pressed=true] b {color:white;background:#105d4e}
+.curve-hit[aria-pressed=true] i {background:currentColor;box-shadow:0 0 0 2px white,0 0 0 4px #27544722}
+.curve-hit:hover i,.curve-hit[aria-pressed=true] i {width:11px;height:11px}
+.curve-hit .tied i:first-child {width:14px;height:14px}
+.curve-hit .tied i+i {width:8px;height:8px;border:1px solid white;background:currentColor;box-shadow:none}
+.curve-hit:hover:not([aria-pressed=true]) b {background:var(--mint);color:var(--green)}
+.curve-caption,.checkpoint-controls {
+  border-top:1px solid #e8edea;padding-top:14px;color:var(--quiet);
+  font-size:13px;font-weight:610;line-height:1.45
+}
+.checkpoint-controls {justify-content:space-between;flex-wrap:wrap}
+.checkpoint-controls .button {color:var(--green);font-size:13px;padding:8px 12px}
+.epoch-sample.sample {justify-content:flex-start}
+.epoch-sample.sample>div:nth-of-type(2) {margin:24px 0 0}
+.epoch-sample h2.target {padding-bottom:22px;overflow-wrap:anywhere}
+.epoch-answers {margin-top:auto;border-top:1px solid #ffffff2b;padding-top:18px}
+.epoch-answers .eyebrow {margin-bottom:9px}
+.snapshot-answer {
+  padding:8px 0;display:grid;grid-template-columns:49px minmax(0,1fr) 17px;
+  gap:10px;align-items:center
+}
+.snapshot-answer>span {font-size:12px;font-weight:650;color:#c7e0d8}
+.snapshot-answer code {font-size:14px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap}
+.next-change {
+  display:flex;align-items:center;gap:7px;align-self:flex-start;
+  margin-top:12px;color:#c9ebdc;font-size:13px;font-weight:650;text-align:left
+}
+.next-change:hover {color:white;text-decoration:underline;text-underline-offset:3px}
+.epoch-comparison td:nth-child(2) {font-family:inherit;font-weight:650}
+.epoch-comparison th small {display:none}
+.epoch-comparison .current-model,.epoch-comparison .current-model th {background:#f2f8f5}
+.epoch-comparison .good,.epoch-comparison .bad {font-weight:500}
+.pair-links {font:600 12px 'Manrope Variable',system-ui,sans-serif;color:var(--quiet)}
+.pair-links>*+* {margin-left:10px}
+.pair-links button {color:var(--green);font-weight:750;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#99c9b9}
+.pair-links button:hover,.pair-links button[aria-expanded=true] {text-decoration-color:currentColor}
+.paired-answers {
+  border:1px solid #d5e5dd;border-radius:10px;background:#f6faf8;
+  padding:15px 18px;font-size:14px;line-height:1.55;margin-bottom:16px;scroll-margin-block:14px
+}
+.paired-answers>div+div {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px}
+.paired-answers small {display:block;margin-bottom:3px}
+.paired-answers code {font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+.epoch-comparison tbody tr:nth-child(even):not(:last-child) :is(td,th) {border-bottom:1px solid #d5e0dc}
+.validation-note {display:flex;flex-direction:column}
+.validation-note .eyebrow {color:var(--green);font-weight:740;letter-spacing:1px}
+.validation-note h2 {margin-top:8px;font-size:29px;letter-spacing:-1px}
+.validation-note h3 {border-top:1px solid #e8edea;padding-top:19px;margin-top:18px}
+.validation-note p {font-size:14px;margin:6px 0 18px}
+.validation-note p:first-of-type {margin-bottom:0}
+.validation-note .text-link {width:fit-content;margin-top:auto;font-size:14px}
+.epoch-history .scroll {margin-bottom:0}
+@container lab (max-width:1060px) {
+  .epoch-grid {grid-template-columns:1.3fr 1fr;gap:14px}
+  .snapshot-answer code {font-size:13px}
+}
+@container lab (max-width:850px) {
+  .epoch-comparison tr>:nth-child(2) {display:none}
+  .epoch-comparison th small {display:block;margin-top:3px;font-size:11px;font-weight:600}
+  .epoch-comparison th small .key {width:8px;height:8px;margin-right:5px}
+  .epoch-comparison th:first-child {padding-right:9px}
+  .epoch-comparison th:not(:first-child),.epoch-comparison td {padding-inline:9px}
+  .paired-answers>div+div {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .epoch-grid {grid-template-columns:minmax(0,1fr)}
+  .epoch-chart .section-head+p {min-height:0}
+  .epoch-sample.sample>div:nth-of-type(2) {margin-top:8px}
+  .epoch-sample h2.target {padding-bottom:16px}
+}
+@container lab (max-width:620px) {
+  .paired-answers {font-size:13px;padding:12px}
+  .paired-answers .case-nav {flex-wrap:wrap}
+  .paired-answers>div+div {grid-template-columns:minmax(0,1fr)}
+  .epoch-study .section-head {gap:9px}
+  .training-views {gap:4px;margin-bottom:14px}
+  .training-views a {padding:8px 9px;font-size:12px}
+  .curve-values {gap:5px 14px;font-size:12px;margin-top:14px}
+  .curve-values>span {gap:6px}
+  .curve-values b {font-size:13px}
+  .curve {min-height:150px;margin:22px 4px 41px 38px;font-size:11px}
+  .log-curve {margin-left:50px}
+  .curve-hit b {width:21px;height:22px}
+  .curve-grid span {right:calc(100% + 5px)}
+  .checkpoint-controls,.curve-caption {font-size:12px;padding-top:12px}
+  .checkpoint-controls .button {font-size:12px;padding:7px 9px}
+  .epoch-grid+.epoch-comparison,.epoch-comparison+.epoch-grid {margin-top:14px}
+  .epoch-sample .case-nav>span {font-size:11px}
+}
+@container lab (max-width:370px) {
+  .training-views a {padding-inline:6px}
+  .log-curve .curve-hit b {font-size:10px;width:16px}
+  .snapshot-answer {gap:6px}
+}

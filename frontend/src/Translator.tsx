@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
-  CircleCheck, CircleX, Copy, Droplets, Drum, KeyRound, Layers, LoaderCircle,
+  CircleCheck, CircleX, Copy, Droplets, Drum, Pizza, Layers, LoaderCircle,
   Pencil, Search, Shuffle, Undo2, X,
 } from 'lucide-react'
-import { correct, descriptions, explanation, groups, methods, normalize } from './data'
+import { correct, descriptions, explanation, groups, methods, modelKeys, modelName, models, normalize } from './data'
+import { ModelPicker } from './ModelPicker'
 import type { Group, Method, Report, Trial } from './data'
 import type { ChatState, Turn } from './useChat'
 import type { GuideTab } from './LanguagePanel'
@@ -104,7 +105,7 @@ function WordPicker({chat}: {chat: ChatState}) {
   </div>
 }
 
-function Composer({d,chat,showExample,browse,showGuide}: Props) {
+function Composer({d,chat,showExample,browse}: Props) {
   const {input, edit, method, field, pending, mode, error} = chat
   const suggestions = chat.turns.length ? chat.matches.slice(0,3) : []
   return <div className="composer-wrap">
@@ -135,13 +136,13 @@ function Composer({d,chat,showExample,browse,showGuide}: Props) {
       <div className="composer-actions">
         <label className="method-picker" title="Choose which method’s response to show first">
           <Layers size={16}/><span>{d.arms[method]}</span><ChevronDown size={14}/>
-          <select aria-label="Featured method" value={method} disabled={!!pending}
+          <select aria-label="Featured method" value={method} disabled={chat.busy}
             onChange={e=>chat.setMethod(e.target.value as Method)}>
             {methods.map(m=><option key={m} value={m}>{d.arms[m]}</option>)}
           </select>
         </label>
         <span className="divider"/>
-        <GuideLink tab="grammar" showGuide={showGuide}><BookOpen size={16}/>Language guide</GuideLink>
+        <ModelPicker {...chat}/>
         <button className="send" disabled={!chat.canSend} aria-label="Translate" title={chat.canSend
           ? 'Translate (Enter)' : mode==='saved' ? 'Choose a saved sentence' : 'Finish the sentence to translate'}>
           {pending ? <LoaderCircle className="spin" size={18}/> : <ArrowUp size={21}/>}
@@ -158,7 +159,7 @@ function Composer({d,chat,showExample,browse,showGuide}: Props) {
 
 const firstExamples = [
   {group: 'future', text: 'We will drink water.', title: 'Future tense', icon: Droplets},
-  {group: 'stack', text: 'I did not buy the keys.', title: 'Stacked rules', icon: KeyRound},
+  {group: 'remix', text: 'I like pizza.', title: 'New sentence', icon: Pizza},
   {group: 'novel', text: 'I see the drums.', title: 'New vocabulary', icon: Drum},
 ] as const
 
@@ -216,7 +217,35 @@ function CopyAnswer({text}: {text:string}) {
   </button>
 }
 
-function Reply({d,chat,turn,index}: {d: Report,chat: ChatState,turn: Turn,index:number}) {
+type ReplyProps = {chat: ChatState,turn: Turn,index:number}
+
+function ModelResults({chat,turn,index}:ReplyProps) {
+  const {row,method,model,source} = turn
+  const selected = chat.reports[model]
+  const savedIndex = source==='saved' ? selected.cases.findIndex(c=>c.english===row.english) : -1
+  return <details className="model-results">
+    <summary><ChevronDown size={16}/>Compare models <span>{selected.arms[method]}</span></summary>
+    <div className="reference">Velari reference <b>{row.target}</b></div>
+    {modelKeys.map(key=>{
+      const prediction = key===model ? row : source==='saved' ? chat.reports[key].cases[savedIndex] : turn.others?.[key]
+      const loading = chat.comparing?.index===index && chat.comparing.model===key
+      return <div key={key} className="answer">
+        <div><b>{modelName(key)}</b><small>{models[key].vendor}</small></div>
+        {prediction ? <>
+          <code>{prediction.outputs[method] || 'Empty output'}</code>
+          {correct(prediction,method) ? <span className="good"><CircleCheck size={16}/>Match</span>
+            : <span className="bad"><CircleX size={16}/>Mismatch</span>}
+        </> : chat.liveModels?.includes(key)
+          ? <button className="button" disabled={chat.busy} aria-label={'Run '+modelName(key)}
+              onClick={()=>chat.compareModel(index,key)}>{loading ? 'Translating…' : 'Translate'}</button>
+          : <small>Saved examples only</small>}
+      </div>
+    })}
+  </details>
+}
+
+function Reply({chat,turn,index}: ReplyProps) {
+  const d = chat.reports[turn.model]
   const {row,method,source} = turn
   const [expanded,setExpanded] = useState(turn.compare)
   const matches = methods.filter(m => correct(row,m)).length
@@ -225,7 +254,7 @@ function Reply({d,chat,turn,index}: {d: Report,chat: ChatState,turn: Turn,index:
   const position = list.findIndex(c=>c.english===row.english)
   return <article className="turn">
     <div className="user-line">
-      <button className="icon-btn" disabled={!!chat.pending} title="Edit sentence"
+      <button className="icon-btn" disabled={chat.busy} title="Edit sentence"
         aria-label="Edit sentence" onClick={()=>{chat.edit(row.english);chat.focus()}}><Pencil size={15}/></button>
       <p>{row.english}</p>
     </div>
@@ -233,6 +262,7 @@ function Reply({d,chat,turn,index}: {d: Report,chat: ChatState,turn: Turn,index:
       <div className="reply-header">
         <img width={25} height={25} alt="" src="./mark.svg"/>
         <b>{d.arms[method]}</b>
+        <small>{modelName(turn.model)}{turn.legacy && ' · 46 words'}</small>
         <span>{source==='live' ? 'Live response' : 'Saved response'}</span>
       </div>
       <div className="reply-text">
@@ -257,11 +287,12 @@ function Reply({d,chat,turn,index}: {d: Report,chat: ChatState,turn: Turn,index:
           </div>
         })}
       </details>
+      {!turn.legacy && <ModelResults chat={chat} turn={turn} index={index}/>}
       <details className="word-results">
         <summary><ChevronDown size={16}/>Retrieved words <span>Used by RAG</span></summary>
         <div>{row.cards.map(([k,v])=><code key={k}>{k} → {v}</code>)}</div>
       </details>
-      {source==='saved' && position!==-1 && <div className="reply-nav">
+      {source==='saved' && !turn.legacy && position!==-1 && <div className="reply-nav">
         <span>{d.groups[row.group]}</span>
         <button className="icon-btn" aria-label="Previous case" onClick={()=>chat.changeCase(index,list[(position+list.length-1)%list.length])}><ChevronLeft size={16}/></button>
         <span>Case {position+1} / {list.length}</span>
@@ -286,10 +317,10 @@ export function Translator(props: Props) {
   return <>
     <div className="conversation-scroll" ref={scroller}>
       <div className="conversation" role="log" aria-label="Translations">
-        {chat.turns.map((turn,i)=><Reply key={chat.active+'-'+i} d={d} chat={chat} turn={turn} index={i}/>)}
+        {chat.turns.map((turn,i)=><Reply key={chat.active+'-'+i} chat={chat} turn={turn} index={i}/>)}
         {chat.pending && <div className="turn">
           <div className="user-line"><p>{chat.pending}</p></div>
-          <p role="status" className="pending"><LoaderCircle className="spin" size={17}/>Comparing eight methods. The first request loads Qwen on your GPU.</p>
+          <p role="status" className="pending"><LoaderCircle className="spin" size={17}/>Comparing eight methods on {modelName(d.key)}. Switching models can take a moment.</p>
         </div>}
       </div>
     </div>

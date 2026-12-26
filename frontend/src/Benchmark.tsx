@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight,
   CircleCheck, CircleX, Gauge, Info } from 'lucide-react'
-import { correct, descriptions, explanation, fmt, groups, methods, metricNotes, metrics, pct } from './data'
-import type { Group, Method, Metric, Report, Trial } from './data'
+import { correct, descriptions, explanation, fmt, groups, methods, metricNotes, metrics, modelKeys, modelName, models, pct } from './data'
+import type { Group, Method, Metric, Report, Reports, Trial } from './data'
 
 type Props = {
   d:Report, group:Group, chooseGroup:(g:Group)=>void, row:Trial, list:Trial[], index:number,
@@ -36,15 +36,15 @@ function Contours() {
 }
 
 export function Benchmark(props:Props & {
-  metric:Metric, setMetric:(m:Metric)=>void, compare:()=>void, pending:boolean
+  metric:Metric, setMetric:(m:Metric)=>void, compare:()=>void, pending:boolean, reports:Reports, picker:React.ReactNode
 }) {
   const {d,group,list,row,metric,setMetric} = props
   const best = Math.max(...methods.map(m=>d.scores[m][group][metric]))
   return <>
     <div className="title">
       <div><h1>Translation benchmark</h1>
-      <p>Can a small language model apply invented grammar to new sentences?</p></div>
-      <div className="model"><span className="dot"/>Qwen3-1.7B <i/> {d.precision} inference</div>
+      <p>Compare three models on the same sentences, training data and eight methods.</p></div>
+      {props.picker}
     </div>
     <div className="test-line"><GroupTabs {...props}/>
       <span className="count">{list.length} cases <i/> {methods.length} methods</span></div>
@@ -88,8 +88,28 @@ export function Benchmark(props:Props & {
         <button className="compare" disabled={props.pending} onClick={props.compare}>Compare all methods <ArrowRight size={17}/></button>
       </section>
     </div>
+    <section className="card table-card model-comparison">
+      <div className="section-head"><h2>Compare models</h2>
+        <span className="small">{d.groups[group]} · {metrics[metric]}</span>
+      </div>
+      <p className="small">Each row compares the same method on {list.length} identical cases. The best nonzero score in each row is highlighted.</p>
+      <div className="scroll"><table>
+        <thead><tr><th>Method</th>{modelKeys.map(key=><th key={key}>{modelName(key)}<small>{models[key].vendor}</small></th>)}</tr></thead>
+        <tbody>{methods.map(m=>{
+          const scores = modelKeys.map(key=>props.reports[key].scores[m][group][metric])
+          return <tr key={m}>
+            <th><span className={'key '+m}/>{d.arms[m]}</th>
+            {modelKeys.map((key,i)=><td key={key}>
+              <span className={'heat'+(scores[i]>0 && scores[i]===Math.max(...scores)?' leader':'')}>{pct(scores[i])}</span>
+              <small>{fmt(props.reports[key].inference[m].median_ms)} ms</small>
+            </td>)}
+          </tr>
+        })}</tbody>
+      </table></div>
+      <p className="small">Times are per-method medians on the same GPU across 11 single requests after warm-up. They exclude loading and switching models.</p>
+    </section>
     <section className="card table-card">
-      <div className="section-head"><h2>All test groups</h2><span className="small">{metrics[metric]} · higher is better</span></div>
+      <div className="section-head"><h2>All test groups · {modelName(d.key)}</h2><span className="small">{metrics[metric]} · higher is better</span></div>
       <div className="scroll">
         <table>
           <thead><tr><th>Method</th>{groups.map(g=><th key={g}><button className={group===g?'sort-selected':''}
@@ -107,10 +127,10 @@ export function Benchmark(props:Props & {
       <div className="note"><Gauge size={16}/>Time is the median of 11 warmed single requests per method, including prompt construction and decoding.</div>
     </section>
     <details className="card details"><summary>How to read this experiment</summary>
-      <p>We trained two rank-{d.training.lora.rank} adapters on the same {fmt(d.train_size)} examples. Each method uses the same Qwen checkpoint with greedy decoding and a limit of {d.max_tokens} new tokens. All results are recorded from a single training seed.</p>
+      <p>Each model has two rank-{d.training.lora.rank} adapters trained on the same {fmt(d.train_size)} examples. Every method uses {d.precision} inference, greedy decoding and a limit of {d.max_tokens} new tokens. Models have different chat templates, tokenizers and sizes. These results cover one training seed.</p>
       <p>Vector RAG selects three dictionary entries with sparse cosine similarity. It includes the same rules and six examples as the full guide. Retrieval found {pct(d.recall_at_3)} of the reference roots on average. The hybrid prompts also add those rules and examples, so their gains cannot be attributed to retrieval alone.</p>
-      <p>Training replay and new nouns are separate diagnostic tasks. A closed-book model has no direct source for the new vocabulary. No composite score mixes these tasks with grammar generalisation.</p>
-      <a className="text-link" href="#training">View training conditions <ArrowRight size={15}/></a>
+      <p>Training replay and new nouns are separate tests. The {d.word_types.new} held-out nouns never appear in training. A model without the dictionary can sometimes guess a root, like “robo” for “robot”.</p>
+      <a className="text-link" href="#training/benchmark">View training conditions <ArrowRight size={15}/></a>
     </details>
   </>
 }

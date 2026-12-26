@@ -20,9 +20,8 @@ type Props = {
   select: (tab: GuideTab) => void
   onTry: (english: string) => void
   close: () => void
-  overlay: boolean
+  modal: boolean
   busy: boolean
-  inert: boolean
 }
 
 const types = ['All words', 'Subjects', 'Verbs', 'Nouns', 'New nouns']
@@ -32,8 +31,9 @@ function Dictionary({d}: {d:Report}) {
   const [kind, setKind] = useState(types[0])
   const list = useRef<HTMLDivElement>(null)
   const query = search.trim().toLowerCase()
+  const {subjects,verbs,new:heldOut} = d.word_types
   const words = d.lexicon.map(([english,root],i)=>({
-    english, root, type: types[i<4?1:i<16?2:i<40?3:4],
+    english, root, type: types[i<subjects?1:i<subjects+verbs?2:i<d.lexicon.length-heldOut?3:4],
   })).filter(item=>(kind===types[0] || item.type===kind) &&
     (item.english+' '+item.root).toLowerCase().includes(query))
 
@@ -68,7 +68,7 @@ function Dictionary({d}: {d:Report}) {
   </div>
 }
 
-function Grammar({busy,onTry}: Pick<Props,'busy'|'onTry'>) {
+function Grammar({busy,onTry,d}: Pick<Props,'busy'|'onTry'|'d'>) {
   return <div className="rules guide-scroll" tabIndex={0} role="region" aria-label="Grammar rules">
     <p className="small">Start with I, you, we or they. Pick a verb and a noun. Use “the” for countable objects like “the book” and leave it out for words like “water”.</p>
     {rules.map(([name,rule,english,velari],i)=>
@@ -82,28 +82,28 @@ function Grammar({busy,onTry}: Pick<Props,'busy'|'onTry'>) {
         <p>{rule}</p>
         <div className="rule-example">{english}<code>{velari}</code></div>
       </section>)}
-    <p className="small">Use “drink” with water, tea, milk, juice or coffee. The other verbs work with any noun.</p>
+    <p className="small">Use “drink” with {d.word_types.drinks.join(', ')}. The other verbs work with any noun.</p>
   </div>
 }
 
-export function LanguagePanel({d,tab,select,onTry,close,overlay,busy,inert}:Props) {
+export function LanguagePanel({d,tab,select,onTry,close,modal,busy}:Props) {
   const panel = useRef<HTMLDialogElement>(null)
   const tabs = [
     {key:'dictionary', name:'Dictionary', count:d.lexicon.length},
     {key:'grammar', name:'Grammar', count:rules.length},
   ] as const
 
-  // Keep the workspace interactive when docked. A modal drawer handles focus on phones.
+  // Keep the workspace interactive on desktop. Trap focus only on small screens.
   useLayoutEffect(()=>{
     const node = panel.current!
-    if (overlay) node.showModal()
+    if (modal) node.showModal()
     else node.show()
     return ()=>node.close()
-  },[overlay])
+  },[modal])
 
-  return <dialog ref={panel} id="language-panel" className="language-panel" inert={inert}
+  return <dialog ref={panel} id="language-panel" className="language-panel"
     aria-labelledby="guide-title" onCancel={e=>{e.preventDefault();close()}}
-    onClick={e=>{if(overlay && e.target===e.currentTarget) close()}}>
+    onClick={e=>{if(modal && e.target===e.currentTarget) close()}}>
     <div className="guide-inner">
       <header className="guide-head">
         <BookOpen size={18}/><h2 id="guide-title">Language guide</h2>
@@ -130,7 +130,7 @@ export function LanguagePanel({d,tab,select,onTry,close,overlay,busy,inert}:Prop
         <Dictionary d={d}/>
       </div>
       <div id="view-grammar" role="tabpanel" aria-labelledby="tab-grammar" hidden={tab!=='grammar'}>
-        <Grammar busy={busy} onTry={onTry}/>
+        <Grammar d={d} busy={busy} onTry={onTry}/>
       </div>
     </div>
   </dialog>

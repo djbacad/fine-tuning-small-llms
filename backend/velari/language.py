@@ -4,26 +4,8 @@ from itertools import product
 from random import Random
 import re
 
-SUBJECTS = {"I": "Ka", "you": "Tu", "we": "Mir", "they": "Sen"}
-# English infinitive -> (past, Velari root)
-VERBS = {
-    "drink": ("drank", "veku"), "find": ("found", "luma"),
-    "bring": ("brought", "kori"), "choose": ("chose", "savi"),
-    "see": ("saw", "tavi"), "buy": ("bought", "nora"),
-    "sell": ("sold", "pelo"), "take": ("took", "rima"),
-    "like": ("liked", "dela"), "share": ("shared", "zora"),
-    "want": ("wanted", "moku"), "carry": ("carried", "fero"),
-}
-MASS = {"water": "nali", "tea": "siru", "milk": "meli", "juice": "kiva",
-        "coffee": "rova", "bread": "toren", "rice": "salo", "honey": "heli"}
-COUNT = {"book": "liri", "stone": "daru", "flower": "mera", "key": "zeli",
-         "apple": "poma", "cup": "toma", "shell": "sula", "map": "ravi",
-         "boat": "lora", "chair": "telu", "coin": "vani", "lamp": "fira",
-         "pear": "pira", "pen": "karo", "bag": "dori", "seed": "mira"}
-NEW = {"drum": "beko", "kite": "runi", "bell": "vala", "star": "sena",
-       "ring": "loki", "spoon": "noru"}
-NOUNS = MASS | COUNT | NEW
-DRINKS = {"water", "tea", "milk", "juice", "coffee"}
+from .vocabulary import COUNT, DRINKS, MASS, NEW, NOUNS, SUBJECTS, VERBS, plural
+
 TENSES = {"present": "", "past": "ek", "future": "ul"}
 WITHHELD = {"drink", "find", "bring", "choose"}
 GROUPS = {
@@ -33,7 +15,7 @@ GROUPS = {
 SEED = 3407
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Example:
     subject: str
     verb: str
@@ -44,7 +26,7 @@ class Example:
     question: bool = False
 
     def english(self):
-        obj = self.noun if self.noun in MASS else "the " + self.noun + ("s" if self.plural else "")
+        obj = self.noun if self.noun in MASS else "the " + (plural(self.noun) if self.plural else self.noun)
         auxiliary = {"present": "do", "past": "did", "future": "will"}[self.tense]
         if self.question or self.negative or self.tense == "future":
             start = [auxiliary, self.subject] if self.question else [self.subject, auxiliary]
@@ -94,32 +76,94 @@ SHOWCASE = Example("we", "drink", "water", "future")
 
 
 def splits(seed=SEED, count=1024, per_group=100):
-    """Fixed test and validation rows for all nested training subsets."""
+    """Sample directly, reserving evaluation cases before drawing nested training sets."""
+    if not len(DEMOS) <= count <= 100_000 or not 1 <= per_group <= 500:
+        raise ValueError("Invalid split size")
     rng = Random(seed)
-    buckets = {key: [] for key in GROUPS if key != "seen"}
-    for row in universe():
-        if row not in DEMOS and row != SHOWCASE:
-            buckets[row.group()].append(row)
-    for pool in buckets.values():
-        rng.shuffle(pool)
-    # Reserve test and development data before sampling any training data.
-    ordinary = buckets["remix"]
-    start = per_group + 128
-    train = DEMOS + ordinary[start:start + count - len(DEMOS)]
-    if not len(DEMOS) <= count == len(train) or not 1 <= per_group <= min(map(len, buckets.values())):
-        raise ValueError("Choose smaller splits or increase the vocabulary")
-    test = {k: pool[:per_group] for k, pool in buckets.items()}
-    test["future"][0] = SHOWCASE
-    # Keep novel nouns separate from unseen inflections and stacked rules.
-    test["novel"] = [row for row in buckets["novel"]
-                     if not (row.verb in WITHHELD and row.tense == "future")
-                     and not (row.tense == "past" and row.negative and row.plural)][:per_group]
-    test["seen"] = rng.sample(train, min(per_group, len(train)))
-    return train, ordinary[per_group:start], test
+    used = set(DEMOS)
+    familiar = list(MASS) + list(COUNT)
+    subjects, verbs, tenses = list(SUBJECTS), list(VERBS), list(TENSES)
+    held = sorted(WITHHELD)
+    flags = [False, True]
+
+    def sample(group, noun=None, verb=None):
+        for _ in range(10000):
+            v = verb or rng.choice(verbs)
+            n = noun or rng.choice(list(DRINKS) if v == "drink" else familiar)
+            if v == "drink" and n not in DRINKS:
+                continue
+            t = "future" if group == "future" else rng.choice(tenses)
+            row = Example(rng.choice(subjects), v, n, t, n not in MASS and rng.choice(flags),
+                          rng.choice(flags), rng.choice(flags))
+            if group == "novel" and ((v in WITHHELD and t == "future")
+                                     or (t == "past" and row.negative and row.plural)):
+                continue
+            if row.group() == group and row not in used:
+                used.add(row)
+                return row
+        raise ValueError("Cannot sample another distinct sentence")
+
+    # The first examples also serve as reproducible starting points in the app.
+    test = {"future": [SHOWCASE], "stack": [Example("I", "buy", "key", "past", True, True)],
+            "remix": [Example("I", "like", "pizza")], "novel": [Example("I", "see", "drum", plural=True)]}
+    used.update(rows[0] for rows in test.values())
+    held.remove(SHOWCASE.verb)
+    held.insert(0, SHOWCASE.verb)
+    for i in range(1, per_group):
+        test["future"].append(sample("future", verb=held[i % len(held)]))
+        test["stack"].append(sample("stack"))
+        test["remix"].append(sample("remix"))
+        test["novel"].append(sample("novel", noun=list(NEW)[i % len(NEW)]))
+    dev = [sample("remix") for _ in range(128)]
+    # Cycle through shuffled nouns so even the smaller 256-row split covers every familiar noun.
+    train = DEMOS.copy()
+    while len(train) < count:
+        rng.shuffle(familiar)
+        train.extend(sample("remix", noun=n) for n in familiar[:count - len(train)])
+    test["seen"] = (DEMOS[:per_group] + rng.sample(train[len(DEMOS):],
+                    max(0, min(len(train), per_group) - len(DEMOS))))
+    return train, dev, test
+
+
+def train_digest(rows):
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps([r.record() for r in rows]).encode()).hexdigest()
 
 
 def normal(text):
     return " ".join(text.lower().split()).rstrip(".")
+
+
+_SUBJECT = {s.lower(): s for s in SUBJECTS}
+_PAST = {past: v for v, (past, _) in VERBS.items()}
+_PLURALS = {plural(n): n for n in COUNT | NEW}
+
+
+def parse(text):
+    """Reconstruct a candidate, then require a canonical round trip. No giant lookup table."""
+    canonical = normal(text)
+    words = canonical.removesuffix("?").split()
+    if len(words) < 3:
+        return None
+    question = canonical.endswith("?")
+    if question:
+        words[0], words[1] = words[1], words[0]
+    subject = _SUBJECT.get(words.pop(0))
+    aux = words.pop(0) if words[0] in ("do", "did", "will") else None
+    negative = words[0] == "not"
+    if negative:
+        words.pop(0)
+    if len(words) < 2:
+        return None
+    action, obj = words[0], words[-1]
+    verb = _PAST.get(action, action)
+    noun = _PLURALS.get(obj, obj)
+    if not subject or verb not in VERBS or noun not in NOUNS or (verb == "drink" and noun not in DRINKS):
+        return None
+    tense = "future" if aux == "will" else "past" if aux == "did" or action in _PAST else "present"
+    row = Example(subject, verb, noun, tense, obj in _PLURALS, negative, question)
+    return row if normal(row.english()) == canonical else None
 
 
 def score(row, prediction):

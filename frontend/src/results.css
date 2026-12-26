@@ -1,0 +1,116 @@
+/* The benchmark summary covers all models. The lookup controls apply to the paired examples. */
+.results .text-link {width:fit-content;font-size:13px}
+.results .eyebrow {color:var(--green)}
+.results .result-overview,.results .study-summary {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);
+  gap:clamp(28px,5cqi,72px);align-items:center
+}
+.results .result-overview {
+  background:linear-gradient(112deg,#123f38,#114d40 73%,#144a3d);
+  border-color:#134b3e;color:white;padding:26px 32px
+}
+.result-overview .eyebrow {color:#bce1d2}
+.result-overview h2 {
+  font-size:clamp(24px,2.7cqi,32px);line-height:1.2;font-weight:720;
+  margin:12px 0;letter-spacing:-.04em;text-wrap:balance
+}
+.result-overview p {color:#e0f0e9;font-size:15px;line-height:1.65}
+.task-leaders>.eyebrow {margin-bottom:6px}
+.task-leaders button {
+  width:100%;display:grid;align-items:center;
+  grid-template-columns:minmax(155px,1.1fr) minmax(56px,1fr) 48px 16px;
+  gap:15px;padding:10px 0;font-size:14px;font-weight:680;text-align:left;line-height:1.4
+}
+.task-leaders button+button {border-top:1px solid #ffffff25}
+.task-leaders button:last-child {padding-bottom:0}
+.task-leaders button:focus-visible {outline-color:#d2f28b}
+.task-leaders button:hover,.task-leaders button:hover svg {color:#d2f28b}
+.task-leaders small {display:block;color:#b9d8ce;font-weight:500;font-size:12px;margin-top:1px}
+.task-leaders b {font:500 17px var(--mono);letter-spacing:-.3px;text-align:right}
+.task-leaders svg {color:#acd1c4}
+.score-rule,.score-rule i {display:block;border-radius:4px;height:7px}
+.score-rule {background:#fff2}
+.score-rule i {background:#cee994}
+.results .lookup-title {margin:26px 0 14px;flex-wrap:wrap}
+.lookup-title>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lookup-title .model-picker {border:1px solid #d5dfda;background:white;padding:8px 11px;border-radius:9px}
+.result-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.result-pair>section {display:flex;flex-direction:column;gap:14px}
+.lookup-scores h3+p {margin-top:-7px}
+.pair-score {margin-top:auto}
+.pair-score>div:first-child {
+  display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:10px
+}
+.pair-score>div:first-child span {font:500 13px var(--mono)}
+.pair-score .bar {margin-top:9px;grid-template-columns:94px minmax(0,1fr) 42px;gap:10px}
+.pair-score .track {height:13px}
+.pair-score+.pair-score {border-top:1px solid var(--line);padding-top:16px}
+.results .lookup-examples .section-head {gap:8px;flex-wrap:wrap}
+.lookup-examples .case-nav {gap:6px;color:var(--quiet)}
+.lookup-examples .case-nav>span {font-size:11px}
+.result-example {margin-bottom:7px}
+.result-example strong {display:block;font-size:21px;letter-spacing:-.55px;line-height:1.35;margin-bottom:12px}
+.result-example>div {
+  display:grid;grid-template-columns:96px minmax(0,1fr) 17px;
+  align-items:center;gap:6px;padding:7px 0;line-height:1.5
+}
+.result-example>div:first-of-type {border-bottom:1px solid var(--line);margin-bottom:5px;padding-bottom:12px}
+.result-example span {color:var(--quiet);font-size:13px;font-weight:620}
+.result-example code {font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.result-example>div:first-of-type code {color:var(--green);font-weight:500}
+.lookup-examples .text-link {margin-top:auto}
+.results .study-summary {margin-top:20px}
+.results p.study-summary {display:block}
+.study-summary h2 {margin-top:7px}
+.study-summary p,.result-scope p {margin-top:8px;font-size:14px}
+.study-summary p strong {color:var(--ink);font-weight:760}
+.study-summary p.small {font-size:13px}
+.study-summary .text-link,.result-scope .text-link {margin-top:15px}
+.study-summary table {margin-top:12px}
+.study-summary :is(td,th) {padding:10px;position:static}
+.study-summary th:first-child {padding-left:10px;border-right:none}
+.study-summary b {font-weight:500}
+.result-scope {padding:26px 0 0}
+.result-scope p {max-width:96ch}
+.result-scope strong {color:var(--ink);font-weight:750}
+@container lab (max-width:1060px) {
+  .results .result-overview,.results .study-summary {gap:24px;padding:22px}
+  .task-leaders button {gap:9px;grid-template-columns:minmax(142px,1.1fr) minmax(48px,1fr) 44px 15px}
+  .result-pair {gap:14px}
+  .result-overview p {font-size:14px}
+  .study-summary :is(td,th) {padding-inline:6px}
+}
+@container lab (max-width:850px) {
+  .results .result-overview,.result-pair,.results .study-summary {grid-template-columns:minmax(0,1fr)}
+  .result-pair .bar {max-width:100%}
+  .lookup-examples .case-nav {margin-top:0}
+  .task-leaders button {grid-template-columns:minmax(170px,1fr) 1.4fr 42px 16px}
+}
+@container lab (max-width:620px) {
+  .results .result-overview,.results .study-summary {padding:18px;gap:21px}
+  .results h1 {font-size:27px;text-wrap:balance}
+  .task-leaders button {gap:9px;grid-template-columns:minmax(132px,1.3fr) minmax(30px,1fr) 37px 14px;font-size:13px}
+  .task-leaders b {font-size:15px}
+  .task-leaders small {font-size:11px}
+  .results .lookup-title {gap:10px;margin:20px 0 12px}
+  .lookup-title .model-picker {font-size:12px;padding:8px 10px}
+  .pair-score .bar {grid-template-columns:86px minmax(0,1fr) 37px;gap:7px}
+  .result-example>div {grid-template-columns:85px minmax(0,1fr) 17px}
+  .result-example span {font-size:12px}
+  .result-example strong {font-size:18px}
+  .result-example code {font-size:13px}
+  .results .study-summary {margin-top:14px}
+  .results .study-summary :is(td,th) {padding:9px 5px;font-size:12px}
+  .result-scope {padding-top:20px}
+}
+@container lab (max-width:370px) {
+  .results .study-summary :is(td,th) {font-size:11px;padding-inline:3px}
+  .results .eyebrow,.lookup-examples .case-nav>span {font-size:10px;letter-spacing:.7px}
+  .result-example>div {grid-template-columns:minmax(0,1fr) 17px;gap:3px}
+  .result-example>div span {grid-column:1/-1}
+  .lookup-title .model-picker {padding-inline:6px}
+}
+@media (max-width:360px) {
+  .results-topbar .guide-toggle span {display:none}
+  .results-topbar .guide-toggle {width:34px;height:34px;padding:0}
+}

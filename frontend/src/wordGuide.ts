@@ -6,9 +6,12 @@ import { normalize } from './data'
 const menus = grammar.menus.map(menu=>Object.entries(menu) as [string,number][])
 const bare = (word:string)=>word.toLowerCase().replace(/[.?]+$/,'')
 const vocabulary = new Set(menus.flat().map(([word])=>bare(word)))
-const first = ['I','You','We','They','Do','Did','Will','the','drink','see','buy','like','will','not']
-const rank = (word:string)=>first.includes(word) ? first.indexOf(word) : first.length
-for (const menu of menus) menu.sort(([a],[b])=>rank(a)-rank(b))
+const first = ['I','You','We','They','Do','Did','Will','the','drink','see','buy','like','will','not','water','tea','milk','juice','coffee','pizza']
+const rank = (word:string)=>{
+  const index = first.indexOf(word.replace(/[.?]$/,''))
+  return index<0 ? first.length : index
+}
+for (const menu of menus) menu.sort(([a],[b])=>rank(a)-rank(b) || a.localeCompare(b,'en'))
 
 type Choice = {label:string, text:string}
 export type WordGuide = {
@@ -64,7 +67,7 @@ export function guideSentence(input:string): WordGuide {
     const display = raw.replace(/[.?]+$/,'') || raw
     const previous = prefix.at(-1)
     if (!vocabulary.has(bare(raw))) return suggest(menu,'“'+display+'” isn’t in Velari’s vocabulary.')
-    if (previous==='drink' || previous==='drank') return suggest(menu,'Choose a drink from the five options below.')
+    if (previous==='drink' || previous==='drank') return suggest(menu,'Choose a drink from the options below.')
     return suggest(menu,previous
       ? '“'+display+'” doesn’t fit after “'+previous+'”.'
       : 'Start a sentence with one of these words.')

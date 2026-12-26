@@ -1,15 +1,14 @@
 """Check the reference engine, split guarantees and completed predictions without a GPU."""
 from collections import Counter
-import hashlib
 import json
 import unittest
 
 from velari.language import (
     COUNT, DEMOS, Example, GROUPS, MASS, NEW, NOUNS, SHOWCASE, SUBJECTS, VERBS, WITHHELD,
-    normal, score, splits, universe,
+    normal, parse, score, splits, train_digest, universe,
 )
-from velari.paths import RESULTS, REVISION
-from velari.prompts import ARMS, prompt, retrieve
+from velari.paths import RESULTS, MODELS
+from velari.prompts import ARMS, LEXICON, prompt, retrieve, terms
 from futures import summarise
 from word_choices import OUTPUT as WORD_CHOICES
 
@@ -25,8 +24,13 @@ class LanguageTests(unittest.TestCase):
             for word, child in menu.items():
                 yield from sentences(child, [*prefix, word])
 
-        self.assertEqual(set(sentences(grammar["start"], [])), {row.english() for row in universe()},
-                         "Run backend/word_choices.py after changing the English grammar.")
+        # Every menu path is unique. Validating each and comparing the count proves full coverage.
+        n = 0
+        for english in sentences(grammar["start"], []):
+            if not parse(english):
+                self.fail(f"Invalid chat suggestion: {english}")
+            n += 1
+        self.assertEqual(n, 738624, "Run backend/word_choices.py after changing the English grammar.")
 
     def test_examples(self):
         self.assertEqual(SHOWCASE.english(), "We will drink water.")
@@ -35,14 +39,22 @@ class LanguageTests(unittest.TestCase):
         stack = Example("we", "see", "flower", "past", True, True, True)
         self.assertEqual(stack.english(), "Did we not see the flowers?")
         self.assertEqual(stack.target(), "Mir merain nataviek ve?")
+        self.assertEqual(parse(" i LIKE pizza ").target(), "Ka piza dela")
+        self.assertEqual(parse("They saw the children.").target(), "Sen lumiin taviek")
+        for text in ("I drink pizza.", "We eat pear.", "Did you bought the apples?",
+                     "We like the knifes.", "I saw the mouses.", "I like coffee?"):
+            self.assertIsNone(parse(text))
 
     def test_injective(self):
-        rows = list(universe())
-        self.assertEqual(len(rows), 27696)
-        for f in (Example.english, Example.target):
-            self.assertEqual(len({normal(f(r)) for r in rows}), len(rows))
-        for row in rows:
-            self.assertTrue(all(v == 1 for v in score(row, row.target()).values()))
+        self.assertEqual(len(LEXICON), 300)
+        self.assertEqual(len({root.lower() for _,root in LEXICON}), len(LEXICON))
+        self.assertTrue(all(n == 1 for n in Counter(t for k,_ in LEXICON for t in terms(k)).values()))
+        targets = set()
+        for row in universe():
+            if parse(row.english()) != row:
+                self.fail(f"Could not recover {row}")
+            targets.add(normal(row.target()))
+        self.assertEqual(len(targets), 738624)
 
     def test_errors(self):
         self.assertEqual(score(SHOWCASE, " MIR  nali  vekuul. ")["exact"], 1)
@@ -58,6 +70,8 @@ class LanguageTests(unittest.TestCase):
         train, dev, groups = splits()
         self.assertEqual([len(train), len(dev)], [1024, 128])
         self.assertEqual(groups["future"][0], SHOWCASE)
+        self.assertEqual(Counter(r.verb for r in groups["future"]), {v:25 for v in WITHHELD})
+        self.assertEqual({r.noun for r in groups["novel"]}, set(NEW))
         self.assertEqual(splits(count=256)[0], train[:256])
         self.assertLessEqual(set(DEMOS), set(train))
         self.assertLessEqual(set(groups["seen"]), set(train))
@@ -81,9 +95,11 @@ class LanguageTests(unittest.TestCase):
 
     def test_retrieval(self):
         self.assertEqual(retrieve("unrecognised"), [])
-        for r in splits()[2]["novel"] + splits()[2]["stack"]:
+        train, dev, groups = splits()
+        for r in train + dev + sum(groups.values(), []):
             self.assertEqual({root for _, root in retrieve(r.english())},
                              {SUBJECTS[r.subject], NOUNS[r.noun], VERBS[r.verb][1]})
+            self.assertTrue(all(v == 1 for v in score(r, r.target()).values()))
         self.assertEqual(prompt("I drink water.", "rag"), prompt("I drink water.", "hybrid"))
         self.assertNotIn("vekuul", prompt(SHOWCASE.english(), "guide"))
         self.assertNotIn("veku", prompt(SHOWCASE.english(), "qlora"))
@@ -91,12 +107,23 @@ class LanguageTests(unittest.TestCase):
 
 class RecordedRunTests(unittest.TestCase):
     def test_saved_scores(self):
-        report = json.loads((RESULTS / "main.json").read_text(encoding="utf-8"))
-        self.assertEqual(report["revision"], REVISION)
+        for key in MODELS:
+            with self.subTest(model=key):
+                self.check_report(key)
+
+    def check_report(self, key):
+        report = json.loads((RESULTS / f"{key}.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["key"], key)
+        self.assertEqual(report["model"], MODELS[key].name)
+        self.assertEqual(report["revision"], MODELS[key].revision)
+        self.assertEqual(report["lexicon"], [list(pair) for pair in LEXICON])
         train, _, groups = splits()
-        self.assertEqual(report["train_digest"], hashlib.sha256(
-            json.dumps([r.record() for r in train]).encode()
-        ).hexdigest())
+        self.assertEqual(report["train_digest"], train_digest(train))
+        for name, run in report["training"].items():
+            self.assertEqual(run["model"], key)
+            self.assertEqual(run["revision"], MODELS[key].revision)
+            self.assertEqual(run["train_digest"], report["train_digest"])
+            self.assertEqual(bool(run["four_bit_layers"]), name=="qlora")
         self.assertEqual(len(report["cases"]), 500)
         for method in ARMS:
             for name, rows in groups.items():
@@ -112,11 +139,18 @@ class RecordedRunTests(unittest.TestCase):
 
     def test_futures(self):
         rows = [r for r in universe() if r.group() == "future"]
-        self.assertEqual(len(rows), 2000)
+        self.assertEqual(len(rows), 20928)
+        # Preserve the original ordering of the archived 46-word Qwen experiment.
+        old = json.loads((RESULTS / "main.json").read_text(encoding="utf-8"))
+        order = [noun.split("/")[0] for noun, _ in old["lexicon"][16:]]
+        classic = sorted((r for r in rows if r.noun in order),
+                         key=lambda r: (list(SUBJECTS).index(r.subject), list(VERBS).index(r.verb), order.index(r.noun)))
+        self.assertEqual(len(classic), 2000)
         for path in RESULTS.glob("futures-*.json"):
             report = json.loads(path.read_text(encoding="utf-8"))
+            sentences = classic if report["run"] in ("main","small") else rows
             for entry in report["methods"].values():
-                for key, value in summarise(rows, entry["outputs"]).items():
+                for key, value in summarise(sentences, entry["outputs"]).items():
                     self.assertEqual(entry[key], value)
 
 

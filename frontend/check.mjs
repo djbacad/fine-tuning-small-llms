@@ -6,7 +6,11 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 
 const folder = path.resolve('../.cache/checks')
-const report = JSON.parse(await readFile('../results/main.json','utf8'))
+const reports = await Promise.all(['qwen','smol','olmo'].map(async key=>
+  JSON.parse(await readFile('../results/'+key+'.json','utf8'))))
+const studies = await Promise.all(reports.map(async d=>
+  JSON.parse(await readFile('../results/epochs/'+d.key+'.json','utf8'))))
+const report = reports[0]
 const first = report.cases[0]
 const water = report.cases.find(c=>c.english==='I drink water.')
 await mkdir(folder,{recursive:true})
@@ -36,7 +40,7 @@ try {
     const capture = async name=>{
       await page.screenshot({path:path.join(folder,(recorded?'saved-':'')+name+'-'+width+'.png')})
       const overflow = await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-        '.workspace,.workspace-scroll,.home-scroll,.conversation-scroll,.topbar,.chat-dock,.sidebar,.example-list,.composer-actions,.word-picker,.language-panel,.guide-inner,.guide-scroll,.guide-tabs,.dict-tools'
+        '.workspace,.workspace-scroll,.home-scroll,.conversation-scroll,.topbar,.chat-dock,.sidebar,.example-list,.composer-actions,.word-picker,.language-panel,.guide-inner,.guide-scroll,.guide-tabs,.dict-tools,.epoch-grid,.epoch-chart,.training-views,.curve-values,.results .card,.task-leaders,.result-example,.study-summary>div'
       )].filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1).map(el=>[el.className,el.scrollWidth,el.clientWidth]))
       assert.deepEqual(overflow,[],name+' at '+width+'px has overflow '+JSON.stringify(overflow))
     }
@@ -46,6 +50,7 @@ try {
       const result = await event
       assert.equal(result.suggestedFilename(),file)
       assert.equal(await result.failure(),null)
+      return result.path()
     }
     const input = page.getByLabel('English sentence')
     const send = button('Translate')
@@ -55,14 +60,43 @@ try {
     page.on('request',req=>{ if(req.url().endsWith('/api/translate')) requests++ })
     const messages = page.locator('.user-line p')
     const method = page.getByLabel('Featured method')
+    const model = page.getByLabel('Language model',{exact:true})
     const guide = page.getByRole('dialog',{name:'Language guide'})
     const guideTab = name=>guide.getByRole('tab',{name,exact:true})
     const search = guide.getByLabel('Search words')
     const category = guide.getByLabel('Word category')
-    const closeGuide = async()=>{
+    // Focusing the sliding dialog can briefly scroll the whole workspace, then snap back.
+    const expectStillWorkspace = async action=>{
+      const stop = await page.evaluateHandle(()=>{
+        const nodes = [...document.querySelectorAll(
+          '.sidebar, main, .workspace-scroll, .home-scroll, .home-mark, .conversation-scroll, .composer, .send'
+        )]
+        const layout = ()=>nodes.map(node=>{
+          const {x,y,width,height} = node.getBoundingClientRect()
+          return [node.className,node.isConnected,x,y,width,height,node.scrollTop]
+        })
+        const before = layout()
+        let frame, changed
+        function sample() {
+          const current = layout()
+          if (JSON.stringify(current)!==JSON.stringify(before)) changed = current
+          else frame = requestAnimationFrame(sample)
+        }
+        frame = requestAnimationFrame(sample)
+        return ()=>{
+          cancelAnimationFrame(frame)
+          return {before,after:changed || layout()}
+        }
+      })
+      await action()
+      const {before,after} = await stop.evaluate(f=>f())
+      await stop.dispose()
+      assert.deepEqual(after,before,'Guide moved or replaced the workspace at '+width+'px')
+    }
+    const closeGuide = ()=>expectStillWorkspace(async()=>{
       await button('Close language guide').click()
       await guide.waitFor({state:'hidden'})
-    }
+    })
     const checkGuide = async tab=>{
       await guide.waitFor()
       await guide.evaluate(el=>Promise.all(el.getAnimations().map(anim=>anim.finished)))
@@ -70,22 +104,30 @@ try {
       assert.equal(await guide.evaluate(el=>el.matches(':modal')),width<=860)
       const bounds = await guide.boundingBox()
       assert(Math.abs(bounds.x+bounds.width-width)<1,'Panel is flush right')
-      if(width>860) {
-        const main = await page.locator('main').boundingBox()
-        assert(Math.abs(main.x+main.width-bounds.x)<1,'Panel docks beside the workspace')
-      }
+      const main = await page.locator('main').boundingBox()
+      assert(Math.abs(main.x+main.width-width)<1,'Guide overlays the full-width workspace')
     }
+    const openGuide = (control=button('Language'),tab='Dictionary')=>expectStillWorkspace(async()=>{
+      await control.click()
+      await checkGuide(tab)
+    })
     await page.evaluate(()=>document.fonts.ready)
     await input.waitFor()
+    assert.equal(await model.locator('option').count(),3)
+    assert.equal(await model.inputValue(),'qwen')
+    assert.equal(await page.getByRole('link',{name:'Language guide'}).count(),0)
     await capture('home')
     assert(await send.isDisabled())
-    await button('Language').click()
-    await checkGuide('Dictionary')
+    await openGuide()
     await capture('language')
+    if(width===1440) {
+      const composer = await page.locator('.composer').boundingBox()
+      assert(composer.x+composer.width <= (await guide.boundingBox()).x,'Use the available margin beside the chat')
+    }
     assert.equal(await guide.locator('.words>div').count(),report.lexicon.length)
     if(width>860) await input.fill('I drink')
     await category.selectOption('New nouns')
-    assert.equal(await guide.locator('.words>div').count(),6)
+    assert.equal(await guide.locator('.words>div').count(),report.word_types.new)
     await search.fill('veku')
     await button('Clear filters').click()
     await search.fill('veku')
@@ -100,18 +142,29 @@ try {
     await page.keyboard.press('Escape')
     await guide.waitFor({state:'hidden'})
     assert.equal(await input.inputValue(),width>860?'I drink':'')
+    await input.fill('I like pizza.')
+    await method.selectOption('hybrid')
+    for (const key of ['smol','olmo','qwen']) {
+      await model.selectOption(key)
+      assert.equal(await input.inputValue(),'I like pizza.')
+      assert.equal(await method.inputValue(),'hybrid')
+      assert(await send.isEnabled())
+      await capture('model-'+key)
+    }
+    await method.selectOption('qlora')
+    await input.fill(width>860?'I drink':'')
     if(width===1024) {
-      await button('Language').click()
-      await checkGuide('Dictionary')
+      await button('Collapse sidebar').click()
+      await openGuide()
       await search.fill('buy')
-      await button('Open navigation').click()
-      await button('Close navigation').waitFor()
+      await button('Expand sidebar').waitFor()
       await page.setViewportSize({width:800,height})
       await page.locator('#language-panel:modal:not([inert])').waitFor()
       assert.equal(await search.inputValue(),'buy')
       await closeGuide()
       assert.equal(await input.inputValue(),'I drink')
       await page.setViewportSize({width,height})
+      await button('Expand sidebar').click()
       await button('Collapse sidebar').waitFor()
     }
     await input.fill('')
@@ -123,8 +176,7 @@ try {
       await input.fill(water.english)
       assert(await send.isEnabled())
     } else {
-      await page.getByRole('link',{name:'46-word dictionary'}).click()
-      await checkGuide('Dictionary')
+      await openGuide(page.getByRole('link',{name:report.lexicon.length+'-word dictionary'}))
       assert.equal(await page.locator('.words>div').count(),report.lexicon.length)
       await capture('dictionary')
       await page.goBack()
@@ -134,6 +186,11 @@ try {
       assert(await send.isDisabled())
       await input.press('Enter')
       await capture('unsupported')
+      await button('Clear sentence').click()
+      await input.fill('They saw the chil')
+      await pick('children')
+      assert.equal(await input.inputValue(),'They saw the children.')
+      assert(await send.isEnabled())
       await button('Clear sentence').click()
       await pick('I')
       await pick('drink')
@@ -178,8 +235,19 @@ try {
     await page.locator('.starter-grid button').first().click()
     assert.equal(await messages.first().textContent(),first.english)
     assert.equal(await page.locator('.reply-text h2').textContent(),first.outputs.qlora)
-    assert.equal(await page.locator('.verdict strong').textContent(),first.target)
+    await page.locator('.verdict').waitFor()
     await capture('chat')
+    await page.locator('.model-results summary').click()
+    assert.deepEqual(await page.locator('.model-results .answer code').allTextContents(),
+      reports.map(d=>d.cases[0].outputs.qlora || 'Empty output'))
+    await model.selectOption('smol')
+    assert.equal(await page.locator('.reply-header small').textContent(),'Qwen3 1.7B')
+    await button('Next case').click()
+    assert.equal(await page.locator('.reply-text h2').textContent(),report.cases[1].outputs.qlora || 'Empty output')
+    await button('Previous case').click()
+    await capture('model-comparison')
+    await model.selectOption('qwen')
+    await page.locator('.model-results summary').click()
     await page.locator('.method-results summary').click()
     await page.locator('.word-results summary').click()
     assert.equal(await page.locator('.method-results[open] .answer').count(),8)
@@ -208,9 +276,78 @@ try {
     await button(first.english).click()
     assert.equal(await messages.first().textContent(),first.english)
     await visit('Benchmark')
+    await page.getByLabel('Score metric').selectOption('order')
+    await visit('Results & Conclusion')
+    const results = page.locator('.results')
+    await results.locator('.study-summary table').waitFor()
+    await capture('results')
+    const tasks = ['remix','stack','future','novel']
+    assert.deepEqual(await results.locator('.task-leaders b').allTextContents(),
+      tasks.map(g=>Math.max(...reports.flatMap(d=>Object.values(d.scores).map(scores=>scores[g].exact)))+'%'))
+    assert.deepEqual(await results.locator('.study-summary tbody td').allTextContents(),studies.flatMap(d=>
+      ['lora','qlora'].map(m=>[4,12].map(n=>d.runs[m].checkpoints.find(c=>c.epoch===n).scores.future.exact+'%').join(' → '))))
+    const summaryCSV = await download(button('Export CSV'),'velari-results.csv')
+    const summaryLines = (await readFile(summaryCSV,'utf8')).trim().split('\n')
+    assert.equal(summaryLines.length,1+reports.length*(8*tasks.length+2*2))
+    for(const line of summaryLines.slice(1)) {
+      const [experiment,epoch,name,arm,group,n,value] = line.split(',')
+      const d = reports.find(d=>d.model===name)
+      const g = Object.keys(d.groups).find(k=>d.groups[k]===group)
+      const m = Object.keys(d.arms).find(k=>d.arms[k]===arm)
+      assert(tasks.includes(g))
+      assert.equal(Number(n),d.cases.filter(c=>c.group===g).length)
+      if(experiment==='benchmark') assert.equal(Number(value),d.scores[m][g].exact)
+      else {
+        const run = studies.find(s=>s.key===d.key).runs[m]
+        assert.equal(experiment,'epoch_study')
+        assert.equal(Number(value),run.checkpoints.find(c=>c.epoch===Number(epoch)).scores[g].exact)
+      }
+    }
+    const resultAdapter = page.getByLabel('Results adapter')
+    const exampleGroup = page.getByLabel('Retrieval example group')
+    const resultSentence = results.locator('.result-example strong')
+    assert.equal(await resultSentence.textContent(),'I see the drums.')
+    await model.selectOption('smol')
+    await resultAdapter.selectOption('lora')
+    await exampleGroup.selectOption('remix')
+    const example = await resultSentence.textContent()
+    await button('Next retrieval example').click()
+    assert.notEqual(await resultSentence.textContent(),example)
+    await button('Previous retrieval example').click()
+    assert.equal(await resultSentence.textContent(),example)
+    const sourceRow = reports[1].cases.find(c=>c.english===example)
+    assert.deepEqual(await results.locator('.result-example code').allTextContents(),[
+      sourceRow.target,sourceRow.outputs.lora || 'Empty output',sourceRow.outputs.lora_rag || 'Empty output'])
+    assert.deepEqual(await results.locator('.pair-score .bar b').allTextContents(),
+      ['novel','remix'].flatMap(g=>['lora','lora_rag'].map(m=>reports[1].scores[m][g].exact+'%')))
+    await openGuide()
+    assert.equal(new URL(page.url()).hash,'#results/dictionary')
+    await closeGuide()
+    assert.equal(await resultSentence.textContent(),example)
+    await button('See this case in Benchmark').click()
+    assert.equal(await page.locator('.sample h2').first().textContent(),example)
+    assert.equal(await model.inputValue(),'smol')
+    assert.equal(await page.getByLabel('Score metric').inputValue(),'exact')
+    await page.goBack()
+    await results.getByRole('link',{name:'Explore checkpoints'}).click()
+    await page.locator('.epoch-study').waitFor()
+    await page.goBack()
+    await button('Inspect Withheld futures in Benchmark').click()
+    await page.locator('.model-comparison').waitFor()
+    assert.equal(await page.locator('.sample h2').first().textContent(),first.english)
+    const bestFuture = Math.max(...reports.flatMap(r=>Object.values(r.scores).map(a=>a.future.exact)))
+    const leader = reports.find(d=>Object.values(d.scores).some(scores=>scores.future.exact===bestFuture))
+    assert.equal(await model.inputValue(),leader.key)
+    await model.selectOption('qwen')
+    assert.equal(requests,0)
+    assert.equal(await page.locator('.model-comparison tbody tr').count(),8)
+    assert.equal(await page.locator('.model-comparison .heat').count(),24)
+    await model.selectOption('olmo')
+    assert.equal(await page.locator('.mini code').first().textContent(),reports[2].cases[0].outputs.lora || 'Empty output')
+    await model.selectOption('qwen')
     await capture('benchmark')
     if(width===1440) {
-      const bounds = await page.locator('.dashboard').boundingBox()
+      const bounds = await page.locator('.model-comparison').boundingBox()
       await page.setViewportSize({width,height:Math.ceil(bounds.y+bounds.height+15)})
       await capture('overview')
       await page.setViewportSize({width,height})
@@ -219,8 +356,7 @@ try {
     await button('New nouns').first().click()
     await button('Next case').click()
     const english = await page.locator('.sample h2').first().textContent()
-    await button('Language').click()
-    await checkGuide('Dictionary')
+    await openGuide()
     await capture('benchmark-guide')
     await closeGuide()
     assert.equal(await page.locator('.sample h2').first().textContent(),english)
@@ -231,16 +367,118 @@ try {
     assert.equal(await page.locator('.sample h2').first().textContent(),english)
     assert.equal(await page.getByLabel('Score metric').inputValue(),'vocabulary')
     await visit('Training')
+    await page.locator('.epoch-study').waitFor()
+    await capture('epochs')
+    const checkpoints = page.getByRole('group',{name:'Accuracy checkpoints'})
+    const step = n=>checkpoints.getByRole('button',{name:new RegExp('^Epoch '+n+' ')})
+    const replies = page.locator('.snapshot-answer code')
+    const expectSnapshot = async(study,n,i)=>{
+      assert.equal(await step(n).getAttribute('aria-pressed'),'true')
+      assert.equal(await page.locator('.epoch-sample h2').first().textContent(),study.cases[i].english)
+      assert.deepEqual(await replies.allTextContents(),['lora','qlora'].map(m=>
+        study.runs[m].checkpoints.find(c=>c.epoch===n).outputs[i] || 'Empty output'))
+    }
+    assert.equal(await checkpoints.getByRole('button').count(),7)
+    assert.equal(await page.locator('.epoch-comparison tbody tr').count(),6)
+    await expectSnapshot(studies[0],4,0)
+    const normalize = s=>s.trim().toLowerCase().replace(/\s+/g,' ').replace(/\.+$/,'')
+    const beforeAfter = [4,12].map(n=>studies[2].runs.lora.checkpoints.find(c=>c.epoch===n).outputs)
+    const changedPanel = page.getByRole('region',{name:'Changed answers'})
+    for (const fixed of [true,false]) {
+      const indices = studies[2].cases.flatMap(({group,target},i)=>{
+        const [before,after] = beforeAfter.map(rows=>normalize(rows[i])===normalize(target))
+        return group==='future' && before!==after && after===fixed ? [i] : []
+      })
+      if(!indices.length) continue
+      const link = button('OLMo 2 1B LoRA '+indices.length+(fixed?' fixed':indices.length===1?' new error':' new errors'))
+      await link.evaluate(el=>el.scrollIntoView({block:'center',inline:'center'}))
+      await link.click()
+      const checkChange = async i=>{
+        assert.deepEqual(await changedPanel.locator('code').allTextContents(),[
+          studies[2].cases[i].target,...beforeAfter.map(rows=>rows[i] || 'Empty output')
+        ])
+      }
+      await checkChange(indices[0])
+      if(indices.length>1) {
+        await button('Next changed answer').click()
+        await checkChange(indices[1])
+      }
+      if(fixed) await capture('changes')
+      await button('Close changed answers').click()
+      await changedPanel.waitFor({state:'hidden'})
+    }
+    await step(1).click()
+    await expectSnapshot(studies[0],1,0)
+    await step(12).click()
+    await button('Next training example').click()
+    await expectSnapshot(studies[0],12,1)
+    await button('Next sentence with a change').click()
+    const changed = await page.locator('.epoch-sample h2').first().textContent()
+    const changedIndex = studies[0].cases.findIndex(c=>c.english===changed)
+    assert.notEqual(changedIndex,1)
+    await expectSnapshot(studies[0],12,changedIndex)
+    await model.selectOption('smol')
+    await expectSnapshot(studies[1],12,changedIndex)
+    const groupSelect = page.getByLabel('Epoch test group')
+    const compareSelect = page.getByLabel('Compare test group')
+    await groupSelect.selectOption('novel')
+    assert.equal(await compareSelect.inputValue(),'novel')
+    await expectSnapshot(studies[1],12,300)
+    await compareSelect.selectOption('validation')
+    assert.equal(await groupSelect.inputValue(),'validation')
+    await expectSnapshot(studies[1],12,500)
+    await button('Play checkpoints').click()
+    await expectSnapshot(studies[1],1,500)
+    if(width===1440) {
+      await checkpoints.locator('[aria-pressed=true][aria-label^="Epoch 2 "]').waitFor()
+      await button('Pause').click()
+      await expectSnapshot(studies[1],2,500)
+      await button('Resume').click()
+      await expectSnapshot(studies[1],2,500)
+    }
+    await step(8).click()
+    await button('Play checkpoints').waitFor()
+    await expectSnapshot(studies[1],8,500)
+    await openGuide()
+    await closeGuide()
+    await expectSnapshot(studies[1],8,500)
+    await page.getByLabel('Loss adapter').selectOption('qlora')
+    const losses = page.getByRole('group',{name:'Loss by epoch'})
+    assert.equal(await losses.getByRole('button').count(),12)
+    await losses.getByRole('button',{name:/^Epoch 7 /}).click()
+    await page.locator('.epoch-history summary').click()
+    assert.equal(await page.locator('.epoch-history tbody tr').count(),12)
+    await capture('loss')
+    const run = studies[1].runs.qlora
+    const choice = run.checkpoints.map(c=>run.history[c.epoch-1]).sort((a,b)=>a.validation_loss-b.validation_loss)[0]
+    await button('Inspect epoch '+choice.epoch).click()
+    await expectSnapshot(studies[1],choice.epoch,500)
+    const csv = await download(button('Export CSV'),'velari-epochs.csv')
+    const lines = (await readFile(csv,'utf8')).trim().split('\n')
+    assert.equal(lines.length,1+6*(5+7*6))
+    assert.equal(lines.filter(l=>l.includes(',true,true,validation,128,')).length,6)
+    if(width>860) {
+      const file = await download(page.getByRole('link',{name:'Download epoch data'}),'velari-epochs-smol.json')
+      assert.deepEqual(JSON.parse(await readFile(file,'utf8')),studies[1])
+    }
+    await page.getByRole('link',{name:'4-epoch benchmark',exact:true}).click()
+    await page.locator('.prompt-reply code').first().waitFor()
+    assert.equal(await model.inputValue(),'smol')
+    assert.equal(await page.locator('.prompt-reply code').first().textContent(),reports[1].cases[0].outputs.rag || 'Empty output')
+    await model.selectOption('qwen')
     await page.getByLabel('Loss type').selectOption('train_loss')
     await page.getByLabel('Inspect epoch').selectOption('0')
     await page.getByText('How much training data helps?').waitFor()
     await capture('training')
+    await page.getByLabel('Prompt method').selectOption('guide')
+    const prompt = page.getByLabel('Model prompt')
+    assert.equal(await prompt.textContent(),report.prompt_examples.guide)
+    assert(await prompt.evaluate(node=>node.clientHeight<node.scrollHeight))
     await page.getByLabel('Prompt method').selectOption('lora')
     assert.equal(await page.locator('.prompt-reply code').first().textContent(),first.outputs.lora)
     await page.locator('.prompt-reply').scrollIntoViewIfNeeded()
     await capture('prompt')
-    await button('Language').click()
-    await checkGuide('Dictionary')
+    await openGuide()
     await closeGuide()
     assert.equal(await page.getByLabel('Prompt method').inputValue(),'lora')
     await download(button('Export CSV'),'velari-benchmark.csv')
@@ -248,18 +486,14 @@ try {
     await guideTab('Grammar').click()
     await button('Try in chat').first().click()
     await page.locator('.chat-page').waitFor()
-    if(width<=860) await guide.waitFor({state:'hidden'})
-    else {
-      await checkGuide('Grammar')
-      await capture('try-in-chat')
-      await closeGuide()
-    }
+    await guide.waitFor({state:'hidden'})
     assert.equal(await input.inputValue(),water.english)
     await method.selectOption('hybrid')
     await capture('draft')
     if (!recorded && !liveCheck) {
       await page.route('**/api/translate',async route=>{
-        if(route.request().postDataJSON().english===water.english) await route.fulfill({json:water})
+        const {english,model} = route.request().postDataJSON()
+        if(english===water.english) await route.fulfill({json:{...reports.find(d=>d.key===model).cases.find(c=>c.english===english),model}})
         else await route.continue()
       })
     }
@@ -268,19 +502,30 @@ try {
     assert.equal(await messages.last().textContent(),water.english)
     assert.equal(await page.locator('.reply-header b').last().textContent(),report.arms.hybrid)
     assert.equal(await page.locator('.reply-header span').last().textContent(),recorded?'Saved response':'Live response')
-    assert.equal(await page.locator('.reference b').last().textContent(),water.target)
+    assert.equal(await page.locator('.method-results .reference b').last().textContent(),water.target)
+    if(width===1440 && !recorded) {
+      const results = page.locator('.model-results').last()
+      await results.locator('summary').click()
+      await button('Run SmolLM2 1.7B').click()
+      await results.locator('code').nth(1).waitFor({timeout:120000})
+      await button('Run OLMo 2 1B').click()
+      await results.locator('code').nth(2).waitFor({timeout:120000})
+      assert.equal(await results.locator('.answer code').count(),3)
+      await results.locator('summary').click()
+    }
     if(liveCheck) console.log('GPU reply for',water.english,await page.locator('.reply-text h2').last().textContent())
     await capture('thread')
     const before = requests
-    await input.fill('I like pizza.')
-    await page.getByText(recorded?/No saved matches/:/“pizza” isn’t in Velari’s vocabulary/).waitFor()
+    await input.fill('I like sushi.')
+    await page.getByText(recorded?/No saved matches/:/“sushi” isn’t in Velari’s vocabulary/).waitFor()
     assert(await send.isDisabled())
     await input.press('Enter')
-    assert.equal(await input.inputValue(),'I like pizza.')
+    assert.equal(await input.inputValue(),'I like sushi.')
     assert.equal(requests,before)
     await capture('invalid')
     await input.fill('I drink')
-    await page.getByRole('link',{name:'Language guide'}).click()
+    await openGuide()
+    await guideTab('Grammar').click()
     await checkGuide('Grammar')
     await capture('thread-guide')
     if(width>860) await button('Language').click()
@@ -298,7 +543,7 @@ try {
     await openSidebar()
     await button('Remove chat '+first.english).click()
     assert.equal(await page.locator('.history>div').count(),1)
-    await download(page.getByRole('link',{name:'Download run data'}),'velari-report.json')
+    await download(page.getByRole('link',{name:'Download run data'}),'velari-qwen.json')
     if(liveCheck) {
       const sentence = 'They will not see the stars.'
       assert(!report.cases.some(c=>c.english===sentence))
@@ -306,8 +551,8 @@ try {
       await button('Translate').click()
       await page.locator('.pending').waitFor()
       await page.locator('.reply').waitFor({timeout:90000})
-      assert.equal(await page.locator('.reference b').textContent(),'Sen senain nataviul')
-      assert.equal(await page.locator('.answer').count(),8)
+      assert.equal(await page.locator('.method-results .reference b').textContent(),'Sen senain nataviul')
+      assert.equal(await page.locator('.method-results .answer').count(),8)
       console.log('GPU reply for',sentence,await page.locator('.reply-text h2').textContent())
     }
     if(width===390) {

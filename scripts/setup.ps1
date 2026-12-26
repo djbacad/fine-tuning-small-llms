@@ -1,4 +1,5 @@
 # Run from PowerShell with uv on PATH. Resolve Python inside this checkout.
+param([ValidateSet('all','qwen','smol','olmo')][string]$Model = 'all')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $cache = Join-Path $root '.cache'
@@ -25,5 +26,5 @@ uv pip install --python $python -r (Join-Path $root 'backend\requirements.txt') 
 if ($LASTEXITCODE) { throw 'Python dependency installation failed.' }
 uv pip check --python $python
 if ($LASTEXITCODE) { throw 'Dependency check failed.' }
-& $python (Join-Path $root 'backend\download.py')
+& $python (Join-Path $root 'backend\download.py') --model $Model
 if ($LASTEXITCODE) { throw 'Model download failed.' }

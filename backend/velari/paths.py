@@ -1,14 +1,30 @@
 """Storage and runtime defaults shared by scripts, notebooks and the API."""
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / ".cache"
 ARTIFACTS = ROOT / "artifacts"
 RESULTS = ROOT / "results"
-MODEL_ID = "Qwen/Qwen3-1.7B"
-REVISION = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
-MODEL = CACHE / "huggingface" / MODEL_ID / REVISION
+STUDY_EPOCHS = (1, 2, 4, 6, 8, 10, 12)
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    name: str
+    revision: str
+
+    @property
+    def path(self):
+        return CACHE / "huggingface" / self.name / self.revision
+
+
+MODELS = {
+    "qwen": Checkpoint("Qwen/Qwen3-1.7B", "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"),
+    "smol": Checkpoint("HuggingFaceTB/SmolLM2-1.7B-Instruct", "31b70e2e869a7173562077fd711b654946d38674"),
+    "olmo": Checkpoint("allenai/OLMo-2-0425-1B-Instruct", "48d788eca847d4d7548f375ad03d3c9312f6139e"),
+}
 
 
 def configure():

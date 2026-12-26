@@ -1,12 +1,16 @@
-# Velari Lab · Can a small model learn an invented grammar?
+# Velari Lab · Can a small model learn an invented language?
 
-A laptop experiment with [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e), [Unsloth Core](https://unsloth.ai/docs/get-started/install), LoRA, QLoRA and retrieval.
+Three small language models learn the same 300-word language on one laptop GPU. Compare **fine-tuning, retrieval and prompting** on 500 English sentences with one correct Velari translation each.
 
-The model sees *I drink water* → **Ka nali veku** and *We will see the flower* → **Mir mera taviul**. It never sees *drink* in the future tense. Can it translate *We will drink water*?
+| Model | Team | Recorded results |
+|---|---|---|
+| [Qwen3 1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) | Alibaba | [Qwen report](results/qwen.json) |
+| [SmolLM2 1.7B Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct/tree/31b70e2e869a7173562077fd711b654946d38674) | Hugging Face | [SmolLM2 report](results/smol.json) |
+| [OLMo 2 1B Instruct](https://huggingface.co/allenai/OLMo-2-0425-1B-Instruct/tree/48d788eca847d4d7548f375ad03d3c9312f6139e) | Ai2 | [OLMo report](results/olmo.json) |
 
-The reference is **Mir nali vekuul**. LoRA got this example right. QLoRA wrote **Mir nali vekur**, yet scored higher across the entire test. A convincing demo sentence can be misleading.
+Every model sees *I drink water* → **Ka nali veku** and *We will see the flower* → **Mir mera taviul**. Training never shows *drink* in the future tense. Can the model put the pieces together and translate *We will drink water* as **Mir nali vekuul**?
 
-![Velari Lab opens on the Translator with three saved examples and a link to the language guide](docs/translator.png)
+![Velari Lab shows separate method and model selectors under the English input](docs/translator.png)
 
 ## Launch Velari Lab
 
@@ -18,86 +22,131 @@ From the repository root in PowerShell, with Node.js 24 and npm available, run
 
 Keep the terminal open and visit [Velari Lab on localhost](http://127.0.0.1:8017) once the server starts. Press Ctrl+C to stop. Use `.\start.ps1 -Port 8018` if port 8017 is busy.
 
-The launcher enables live translations when the project Python environment and both trained adapters are present. A fresh checkout opens the saved results. Use `.\start.ps1 -Recorded` to browse the saved results without a GPU. On other platforms, run `npm ci --ignore-scripts`, `npm run build` and `npm run preview` inside `frontend/`.
+A fresh checkout opens the saved results. Use `.\start.ps1 -Recorded` for the same experience without loading any weights. On other platforms, run `npm ci --ignore-scripts`, `npm run build` and `npm run preview` inside `frontend/`.
 
-### Try a translation
+### Start with the findings
 
-1. **Translator** opens first. Pick *We will drink water.* for an instant saved result. In live mode you can also build a new sentence using subjects, verbs and nouns from the **46-word dictionary**. Type or tap the suggested words. After *I drink*, for example, the only choices are *water*, *tea*, *milk*, *juice* and *coffee*. When you see **Ready to translate**, press Enter or the arrow to run all eight methods locally. The method menu chooses which answer appears first.
-2. Expand **Compare all methods** to see how each prediction compares with the correct translation. Open **Retrieved words** to see the three dictionary entries used by RAG.
-3. Open **Language** in the upper right for a [side-by-side guide](docs/language.png). Search all 46 words in **Dictionary** or switch to **Grammar** for six rules and examples. **Try in chat** puts the example in the input for you to edit before sending. On smaller screens the guide slides over the page. Close it with **×** or **Esc** to return to your draft.
+Open [Results & Conclusion](http://127.0.0.1:8017/#results) for the main findings across all three models. Select a task to inspect its highest score in Benchmark. In **When did a lookup help?**, choose a model and adapter to see the same sentence with and without retrieval. Try **New nouns**, then **New sentences**. The arrows cycle through cases where one reply was correct and the other was wrong.
 
-**Browse examples** searches all 500 saved translations. **New chat** starts a fresh thread. Recent chats stay in the current browser tab for the session. Each sentence is translated independently so earlier messages never change the comparison.
+![Velari Lab summarises the four benchmark tasks, shows two replies to the same sentence and compares epochs 4 and 12](docs/results.png)
 
-In the sidebar, **Benchmark** compares eight methods across five groups. Switch between exact match and six diagnostic metrics, export a CSV, or open a case in the translator. **Training** compares GPU memory, training time, loss and two training set sizes. It also shows the first prompt and recorded response for each method.
+**Export CSV** on this page includes the four held-out groups for all eight benchmark methods and the withheld-future scores at epochs 4 and 12 of the separate longer runs. The experiment column distinguishes the two training schedules.
 
-## What happened?
+### Try the experiment
 
-![Benchmark showing exact matches on withheld futures and two model predictions](docs/benchmark.png)
+1. In **Translator**, choose a method and a model below the text box. Pick *I like pizza.* to see a recorded answer. The reference is **Ka piza dela**.
+2. Open **[Compare models](docs/models.png)** below the answer. The English sentence and method stay the same across all three models. **Compare all methods** holds the model fixed and shows eight approaches. **Retrieved words** shows the three dictionary entries used by RAG.
+3. Open **Language** at the top right for the [language guide](docs/language.png). Search either language, or switch to **Grammar** for rules and examples. Close with **×** or **Esc** to keep your draft. **Try in chat** copies an example into the input for editing.
+4. **Benchmark** compares model accuracy and latency. Select a test group and one of seven metrics. **Export CSV** includes all three models.
+5. In **Training → Epoch analysis**, press **Play checkpoints** to watch one English sentence go through seven stages of training. **Next sentence with a change** finds an example where a model switches between right and wrong. Compare the curves with **Training replay** or **New nouns**. Choose **4-epoch benchmark** to see GPU memory, training time, adapter sizes, prompts and outputs for the main experiment.
 
-Each cell below is the number of complete translations that matched the reference out of 100. The first four columns are disjoint from training and validation. Replay deliberately uses training examples.
+### Make a new sentence
 
-| Method | Withheld futures | Stacked rules | New sentences | New nouns | Replay | Median ms |
-|---|---:|---:|---:|---:|---:|---:|
-| Untuned | 0 | 0 | 0 | 0 | 0 | 510.1 |
-| Six examples | 0 | 0 | 0 | 0 | 1 | 399.1 |
-| Full guide | 1 | 0 | 4 | 1 | 3 | 368.3 |
-| Vector RAG | 0 | 0 | 1 | 0 | 1 | 403.7 |
-| LoRA | 58 | 100 | 100 | 0 | 100 | 719.5 |
-| QLoRA | 81 | 100 | 100 | 0 | 100 | 776.0 |
-| LoRA + RAG | 61 | 94 | 81 | 46 | 71 | 751.2 |
-| QLoRA + RAG | 37 | 87 | 72 | 24 | 66 | 730.4 |
+Live mode requires local weights and two trained adapters for the chosen model. The launcher detects ready models separately. Type or tap suggested words, then press Enter or the arrow to run the eight methods. Only one model stays in GPU memory. Switching models takes a little longer on the next request. To run the same sentence through another model, use **Translate** in **Compare models**.
 
-**The two adapters handled familiar rules well, but generalised unevenly.** They translated every sampled combination of past tense, negation and plural objects. Neither could supply an invented noun it had never encountered. The retrieval prompt helped with new words and often hurt familiar translations. For example, QLoRA fell from 81 to 37 correct on withheld futures.
+The grammar supports **738,624 sentences** using four subjects, 32 verbs and 264 nouns. Try *They saw the children.* or *Did we not buy the tomatoes?* Count nouns take *the*. Use mass nouns such as *water* or *pizza* without an article. The verb *drink* accepts 12 beverages. The language deliberately has limits, and the word picker helps you stay within them.
 
-**A successful lookup does not guarantee a correct translation.** The sparse retriever found all three relevant roots on every test item. Untuned Qwen with the retrieval prompt still got only one new sentence exactly right. The retrieved context also includes the rules and six examples. A comparison with a short instruction alone changes all three things.
+Chats last for the browser tab session. Each answer records its model and method. Earlier messages never enter a new prompt. **Browse examples** searches all 500 test cases and works offline.
 
-### A closer look at future tense
+## Four-epoch benchmark
 
-Only three of the original 100 future questions used *drink*. A follow-up enumerated **all 2,000** valid future sentences for the four withheld verbs using familiar nouns. This includes the original 100. The two data budgets use nested training sets.
+![Benchmark comparing three models on the same sentences](docs/benchmark.png)
 
-| Training pairs | Method | Steps | Bring (640) | Choose (640) | Drink (80) | Find (640) | Overall | Equal weight per verb |
-|---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 256 | LoRA | 64 | 21 | 32 | 0 | 0 | 2.65% | 2.07% |
-| 256 | QLoRA | 64 | 0 | 42 | 0 | 3 | 2.25% | 1.76% |
-| 1,024 | LoRA | 256 | 290 | 354 | 12 | 318 | 48.70% | 41.33% |
-| 1,024 | QLoRA | 256 | 619 | 636 | 18 | 320 | 79.65% | 67.15% |
+Each model used its own LoRA and QLoRA adapters trained on the same 1,024 examples for four epochs. With 100 examples per group, every percentage point in exact match represents one sentence. The first four groups are held out. Replay uses training examples.
 
-The verb columns give counts. There are fewer cases for *drink* because it takes only five beverages. QLoRA translated 636 of 640 cases of *choose*, but only 18 of 80 cases of *drink*. The latter appeared just eight times in training. The experiment does not isolate why performance differs by verb.
+**The smaller OLMo 2 model led on several tests.** With QLoRA it matched 99 of 100 new sentences using familiar words. SmolLM2 and Qwen3 scored 93 and 96. On withheld futures, OLMo 2 and SmolLM2 with LoRA were only one answer apart.
 
-Both sizes ran for four epochs. More data also means more optimiser steps, so these numbers cannot isolate the effect of dataset size alone.
+| Model | Method | Withheld futures | Stacked rules | New sentences | New nouns | Replay | Median ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Qwen3 1.7B | LoRA | 72 | 95 | 97 | 7 | 100 | 642.3 |
+| Qwen3 1.7B | QLoRA | 73 | 92 | 96 | 7 | 99 | 654 |
+| Qwen3 1.7B | LoRA + RAG | 67 | 50 | 68 | 41 | 71 | 715.7 |
+| Qwen3 1.7B | QLoRA + RAG | 34 | 49 | 57 | 44 | 55 | 649.5 |
+| SmolLM2 1.7B | LoRA | 82 | 94 | 96 | 2 | 99 | 338.3 |
+| SmolLM2 1.7B | QLoRA | 77 | 92 | 93 | 3 | 99 | 347 |
+| SmolLM2 1.7B | LoRA + RAG | 28 | 38 | 53 | 35 | 54 | 356.9 |
+| SmolLM2 1.7B | QLoRA + RAG | 13 | 60 | 57 | 44 | 63 | 358.2 |
+| OLMo 2 1B | LoRA | 83 | 96 | 98 | 7 | 100 | 260.5 |
+| OLMo 2 1B | QLoRA | 82 | 96 | 99 | 8 | 100 | 250.5 |
+| OLMo 2 1B | LoRA + RAG | 67 | 79 | 88 | 44 | 89 | 265 |
+| OLMo 2 1B | QLoRA + RAG | 52 | 84 | 83 | 47 | 87 | 264 |
 
-### Training cost on one RTX 4070 Laptop GPU
+**Access to the dictionary helped with unfamiliar nouns.** With OLMo 2, adding the RAG prompt to QLoRA raised new-noun accuracy from 8% to 47%. The same change lowered accuracy on familiar words in new combinations from 99% to 83%. The RAG prompt also adds rules and six examples. The adapters trained on shorter instructions.
 
-| 1,024 pairs | Peak GPU allocation | Training time | Validation time | Adapter |
+**Retrieval found all three relevant words in every test.** Using those words correctly was harder. Without adapters, every method scored at most 2% exact match in each held-out group. See the app for all eight methods, including the untuned, few-shot, full-guide and retrieval baselines. Times above are medians for warmed, single-method requests. Loading a model and running an eight-method chat takes longer.
+
+### Training on the RTX 4070 Laptop GPU
+
+| Model | LoRA peak MiB | QLoRA peak MiB | LoRA seconds | QLoRA seconds |
 |---|---:|---:|---:|---:|
-| LoRA, BF16 base | 4,234.6 MiB | 84.12 s | 4.48 s | 66.55 MiB |
-| QLoRA, 4-bit base | 2,281.9 MiB | 97.20 s | 5.37 s | 66.55 MiB |
+| Qwen3 1.7B | 4274.8 | 2303.1 | 147.91 | 188.23 |
+| SmolLM2 1.7B | 4442 | 2215.4 | 129.13 | 148.51 |
+| OLMo 2 1B | 3582.4 | 4115.7 | 92.54 | 66.96 |
 
-QLoRA used **46.1% less peak allocated memory** and **15.5% more training time**. Both adapters have 17,432,576 trainable parameters. Results describe one checkpoint, one synthetic language, one data split and one training seed. Fine-tuning used short prompts, and no search was performed for an optimal guide prompt. The experiment provides no general ranking of LoRA, QLoRA or retrieval for other tasks.
+QLoRA used less peak GPU memory for Qwen3 and SmolLM2. For OLMo 2, peak allocation increased by 533.3 MiB. The same 4-bit training recipe can have different memory costs across architectures. Times include first-use kernel compilation inside the training loop.
+
+Results apply to this grammar, these prompts and one training seed. The two 1.7B models are similar in size. Model architecture, tokenization and pretraining also vary. Use each test group to answer a specific question. An overall score that mixed training replay with unfamiliar vocabulary would hide these differences.
+
+See the [experimental design](docs/method.md) for the controls and the [original Qwen experiment](docs/original.md) for the separate 46-word benchmark and training-size study.
+
+## What happens if we keep training?
+
+**Training → Epoch analysis** follows six separate runs through 12 epochs. Each model sees the same 1,024 sentences once per pass. We saved weights at epochs 1, 2, 4, 6, 8, 10 and 12. Every checkpoint translated the same 500 benchmark sentences and 128 validation sentences, giving **26,376 recorded answers**.
+
+![Training curves, individual translations and six comparisons in Velari Lab](docs/epochs.png)
+
+The table compares the same 100 **withheld futures** at two points within each longer run. The validation column gives the saved epoch with the lowest loss on the separate validation examples. Extra time covers training from the end of epoch 4 through epoch 12.
+
+| Model | Adapter | Epoch 4 | Epoch 12 | Fixed | New errors | Validation pick | Extra time |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Qwen3 1.7B | LoRA | 71% | 82% | 18 | 7 | 8 | 180.1 s |
+| Qwen3 1.7B | QLoRA | 71% | 67% | 2 | 6 | 6 | 192.2 s |
+| SmolLM2 1.7B | LoRA | 77% | 91% | 14 | 0 | 12 | 158.1 s |
+| SmolLM2 1.7B | QLoRA | 88% | 87% | 0 | 1 | 10 | 179.2 s |
+| OLMo 2 1B | LoRA | 96% | 96% | 4 | 4 | 6 | 95.5 s |
+| OLMo 2 1B | QLoRA | 86% | 80% | 7 | 13 | 12 | 134.8 s |
+
+**More practice helped some skills and hurt others.** Qwen3 with LoRA improved by 11 points on withheld futures. Its first answer to *We will drink water* at epoch 4 ended in *vekaul*. By epoch 6 it produced the correct *vekuul*. Qwen3 with QLoRA dropped four points on withheld futures while improving ten points on new sentences with familiar patterns.
+
+**Identical scores can hide different mistakes.** OLMo 2 with LoRA got 96 right at both epochs. It fixed four answers and introduced four new errors. Select **4 fixed** or **4 new errors** in the app to compare [the replies side by side](docs/epoch-changes.png).
+
+The main benchmark decays the learning rate over 256 updates. This study uses 768 updates and starts fresh from each original model. Its epoch 4 is a different checkpoint from the one in Translator. The [study design](docs/method.md#epoch-analysis) explains how to interpret the curves, including possible overfitting. Download all metrics as CSV in Training or inspect the raw [Qwen3](results/epochs/qwen.json), [SmolLM2](results/epochs/smol.json) and [OLMo 2](results/epochs/olmo.json) reports.
 
 ## Reproduce the training
 
-The tested setup uses Windows x64, an NVIDIA GPU with 8 GB of VRAM, a compatible driver, PowerShell and `uv`. The setup script requests managed CPython 3.12 for a new environment. The recorded run used 3.12.11, PyTorch 2.10.0+cu128 and Unsloth 2026.12.16. Use a fresh checkout for a clean reproduction.
+The recorded setup uses Windows x64, an NVIDIA RTX 4070 Laptop GPU with 8 GB of VRAM, PowerShell and `uv`. Stop any running live viewer before training. From the repository root, run
 
 ```powershell
 .\scripts\setup.ps1
 .\backend\.venv\Scripts\python.exe backend\dataset.py
 .\scripts\benchmark.ps1
-.\scripts\study.ps1
-.\scripts\view.ps1 -Live
+.\start.ps1
 ```
 
-The dataset export is optional. Training generates the same examples in memory. Running the benchmark again replaces the local main adapters and report. The study trains the smaller pair and refreshes the two exhaustive reports. Stop the viewer with Ctrl+C before starting another run on the same GPU. To evaluate existing adapters, run `.\scripts\benchmark.ps1 -EvaluateOnly`.
+The dataset export is optional. [Unsloth](https://unsloth.ai/docs/get-started/install) loads each checkpoint for training. The benchmark script trains LoRA and QLoRA in separate processes, then writes the eight-method report. A full run replaces the local adapters and reports. Choose `-Model qwen`, `-Model smol` or `-Model olmo` on setup and benchmark to work with one model. Add `-EvaluateOnly` to benchmark to reuse existing adapters. Use `-Run` with a separate name for experiments that change the training data.
 
-The live viewer binds to loopback. Its first translation loads the model on the GPU. Use a sentence supported by the grammar, such as *They will not see the stars.* Only validated English enters the prompt. Python computes the reference separately. Batch size and numerical precision can cause individual live predictions to differ from the recorded batch.
+### Reproduce the 12-epoch experiment
 
-The chat checks each word locally before sending a sentence. Its next-word suggestions cover all 27,696 valid sentences, including combinations never used for training. If you change the English grammar, run `.\backend\.venv\Scripts\python.exe backend\word_choices.py` to refresh `frontend/src/wordChoices.json` before rebuilding the viewer.
+After setup, run the following separately from the benchmark.
+
+```powershell
+.\scripts\epochs.ps1
+.\start.ps1
+```
+
+The script trains both adapters for each model, saves weights in `artifacts/epochs/` and writes the three public reports to [results/epochs](results/epochs/). It leaves the four-epoch adapters in place. Use `.\scripts\epochs.ps1 -Model olmo` for one model or add `-EvaluateOnly` to score existing checkpoints. The launcher rebuilds the viewer with the new reports. The recorded viewer needs only the JSON reports.
+
+### Other experiments
+
+The optional `.\scripts\study.ps1 -Model qwen` trains two smaller adapters and evaluates both data budgets on all 20,928 withheld futures in the current grammar. The Training page labels the earlier 46-word study separately when a new study is unavailable.
+
+If you change [the vocabulary](backend/velari/vocabulary.py) or grammar, run `.\backend\.venv\Scripts\python.exe backend\word_choices.py` to refresh the English suggestions and regenerate the benchmark and epoch reports for all three models before rebuilding the viewer.
 
 The setup keeps the Python environment in `backend/.venv`, downloaded Python and weights in `.cache`, and generated adapters and exports in `artifacts`. The local environment uses a startup hook to route caches inside the checkout and disable Hugging Face network access during training. The download script verifies the pinned files explicitly. Deleting `.cache/py` will break a virtual environment using its interpreter. No OpenAI key or hosted inference is used.
 
 ## Learn from the run
 
-Open [the training notebook](notebooks/01_training_lab.ipynb) with the project interpreter. It shows the training split, token labels, a miniature trainable LoRA layer, the saved adapter tensors and their errors. [Experimental design](docs/method.md) explains the controls and measurements.
+Open [the training notebook](notebooks/01_training_lab.ipynb) with the project interpreter. It shows the training split, token labels, a miniature trainable LoRA layer, the saved adapter tensors and their errors. Sections 8 and 9 walk through choosing a checkpoint from validation loss and measuring the effect of extra epochs. [Experimental design](docs/method.md) explains the controls and measurements.
 
 | File | Purpose |
 |---|---|
@@ -105,9 +154,8 @@ Open [the training notebook](notebooks/01_training_lab.ipynb) with the project i
 | [Prompts and retrieval](backend/velari/prompts.py) | Inspect exactly what each system sees |
 | [Training](backend/train.py) | Train adapters with Unsloth and an explicit PyTorch loop |
 | [Evaluation](backend/evaluate.py) | Time inference and record predictions |
+| [Epoch study](backend/epochs.py) | Check the training settings and score each saved checkpoint |
 | [Follow-up](backend/futures.py) | Enumerate all eligible future-tense cases |
-| [Recorded benchmark](results/main.json) | Inspect all 4,000 predictions, prompts, versions and measurements |
-| [256-pair results](results/futures-small.json) and [1,024-pair results](results/futures-main.json) | Inspect 8,000 follow-up predictions in generator order |
 
 ## Verify
 
@@ -115,4 +163,4 @@ Open [the training notebook](notebooks/01_training_lab.ipynb) with the project i
 .\backend\.venv\Scripts\python.exe -m unittest discover -s backend\tests -v
 ```
 
-The tests check grammatical uniqueness, split isolation, retrieval, prompt masking, API validation and the published scores. For browser checks, start the viewer, then run `node check.mjs` from `frontend/` in a second terminal with Microsoft Edge installed. The checks cover chat history, example search, comparisons, navigation, exports and both desktop and mobile layouts. They use a recorded response for successful live requests by default. Set `$env:LIVE_CHECK = '1'` before running the check against a live server to generate two translations on the GPU.
+The tests check grammatical uniqueness, split isolation, retrieval, prompt masking, model switching and the published scores. For browser checks, start the viewer, then run `node check.mjs` from `frontend/` in a second terminal with Microsoft Edge installed. Live requests use recorded responses during these checks by default. Set `$env:LIVE_CHECK = '1'` to test the GPU across all three models.

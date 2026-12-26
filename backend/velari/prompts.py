@@ -2,7 +2,7 @@
 from math import sqrt
 import re
 
-from .language import DEMOS, MASS, NOUNS, SUBJECTS, VERBS
+from .language import DEMOS, MASS, NOUNS, SUBJECTS, VERBS, plural
 
 ARMS = {
     "base": "Untuned", "few": "Few-shot", "guide": "Full guide",
@@ -15,7 +15,7 @@ End questions with a separate ve? No other punctuation. Join affixes without spa
 EXAMPLES = "\n".join(f"{r.english()} → {r.target()}" for r in DEMOS)
 LEXICON = [(s, v) for s, v in SUBJECTS.items()]
 LEXICON += [(f"{v}/{past}", root) for v, (past, root) in VERBS.items()]
-LEXICON += [(n if n in MASS else f"{n}/{n}s", root) for n, root in NOUNS.items()]
+LEXICON += [(n if n in MASS else f"{n}/{plural(n)}", root) for n, root in NOUNS.items()]
 
 
 def terms(text):

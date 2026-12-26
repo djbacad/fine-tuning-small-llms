@@ -1,36 +1,60 @@
 import { useEffect, useRef, useState } from 'react'
-import { normalize } from './data'
-import type { Method, Report, Trial } from './data'
+import { modelKeys, normalize } from './data'
+import type { Method, Model, Reports, Trial } from './data'
 import { guideSentence } from './wordGuide'
 
-export type Turn = { row: Trial, source: 'live' | 'saved', method: Method, compare: boolean }
+export type Turn = {
+  row: Trial, source: 'live' | 'saved', method: Method, compare: boolean,
+  model: Model, others?: Partial<Record<Model,Trial>>, legacy?: boolean
+}
 type Conversation = { id: string, turns: Turn[] }
-const storageKey = 'velari:chats:v1'
+const storageKey = 'velari:chats:v2'
 
 function readChats(): Conversation[] {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]')
-    return Array.isArray(saved) ? saved : []
-  } catch {
-    return []
-  }
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || sessionStorage.getItem('velari:chats:v1') || '[]')
+    return Array.isArray(saved) ? saved.map(c=>({...c, turns:c.turns.map((t:Turn)=>
+      t.model ? t : {...t,model:'qwen',legacy:true})})) : []
+  } catch { return [] }
 }
 
-export function useChat(d: Report) {
+async function translate(english:string, model:Model):Promise<Trial> {
+  const res = await fetch('./api/translate', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({english,model}),
+  })
+  if (!res.ok) {
+    const detail = (await res.json().catch(()=>null))?.detail
+    throw new Error(typeof detail==='string' ? detail : 'The model couldn’t translate this sentence. Try again.')
+  }
+  const row = await res.json()
+  if (row.model!==model || normalize(row.english)!==normalize(english))
+    throw new Error('The server returned a different model or sentence. Restart Velari Lab.')
+  return row
+}
+
+export function useChat(reports: Reports) {
+  const [model,choose] = useState<Model>(()=>{
+    try { return modelKeys.find(k=>sessionStorage.getItem('velari:model')===k) || 'qwen' }
+    catch { return 'qwen' }
+  })
+  const d = reports[model]
+  const [liveModels, setLiveModels] = useState<Model[] | null>(null)
+  const [comparing, setComparing] = useState<{index:number, model:Model} | null>(null)
+  const mode = liveModels===null ? 'checking' : liveModels.includes(model) ? 'live' : 'saved'
   const [chats, setChats] = useState<Conversation[]>(readChats)
   const [active, setActive] = useState('')
   const [input, setInput] = useState('')
   const [method, setMethod] = useState<Method>('qlora')
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
-  const [mode, setMode] = useState<'checking' | 'live' | 'saved'>('checking')
+  const busy = !!pending || !!comparing
   const field = useRef<HTMLTextAreaElement>(null)
   const turns = chats.find(c => c.id === active)?.turns ?? []
   const query = normalize(input)
   const matches = query ? d.cases.filter(c=>normalize(c.english).includes(query)) : []
   const saved = mode==='saved' && matches.find(c=>normalize(c.english)===query)
   const guide = mode==='live' && !pending ? guideSentence(input) : null
-  const canSend = !pending && (!!saved || !!guide?.ready)
+  const canSend = !busy && (!!saved || !!guide?.ready)
 
   useEffect(() => {
     try { sessionStorage.setItem(storageKey, JSON.stringify(chats)) }
@@ -39,13 +63,21 @@ export function useChat(d: Report) {
 
   useEffect(() => {
     if (!['localhost', '127.0.0.1'].includes(location.hostname)) {
-      setMode('saved')
+      setLiveModels([])
       return
     }
     fetch('./api/status').then(r =>
       r.ok && r.headers.get('content-type')?.includes('application/json') ? r.json() : null
-    ).then(status => setMode(status?.live ? 'live' : 'saved')).catch(() => setMode('saved'))
+    ).then(status => setLiveModels(status?.live ? modelKeys.filter(k=>status.models?.includes(k)) : []))
+      .catch(() => setLiveModels([]))
   }, [])
+
+  function setModel(next:Model) {
+    if (busy) return
+    choose(next)
+    setError('')
+    try { sessionStorage.setItem('velari:model',next) } catch { /* Keep selection in memory. */ }
+  }
 
   function edit(value: string) {
     setInput(value)
@@ -69,7 +101,7 @@ export function useChat(d: Report) {
 
   function add(row: Trial, source: Turn['source'], compare = false) {
     const id = active || crypto.randomUUID?.() || String(Date.now())
-    const turn = {row, source, method, compare}
+    const turn = {row, source, method, model, compare}
     setChats(old => {
       const current = old.find(c => c.id === id)
       const next = {id, turns: [...(current?.turns ?? []), turn]}
@@ -85,6 +117,21 @@ export function useChat(d: Report) {
     } : c))
   }
 
+  async function compareModel(index:number, other:Model) {
+    if (busy || !liveModels?.includes(other)) return
+    setComparing({index,model:other})
+    setError('')
+    try {
+      const row = await translate(turns[index].row.english, other)
+      setChats(old=>old.map(c=>c.id!==active ? c : {...c,turns:c.turns.map((t,i)=>
+        i!==index ? t : {...t,others:{...t.others,[other]:row}})}))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setComparing(null)
+    }
+  }
+
   async function send() {
     if (!canSend) return
     const english = input.trim()
@@ -96,17 +143,7 @@ export function useChat(d: Report) {
     edit('')
     setPending(english)
     try {
-      const res = await fetch('./api/translate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({english}),
-      })
-      if (!res.ok) {
-        const detail = (await res.json().catch(() => null))?.detail
-        const reason = typeof detail === 'string' ? detail : 'The model couldn’t translate this sentence. Try again.'
-        throw new Error(res.status === 422
-          ? 'That sentence is outside Velari’s grammar. Try “I drink water” or check the language guide.'
-          : reason)
-      }
-      add(await res.json(), 'live')
+      add(await translate(english,model), 'live')
     } catch (e) {
       setInput(english)
       setError(e instanceof TypeError ? 'The local server is unavailable. Restart it or browse the saved examples.' : (e as Error).message)
@@ -116,7 +153,7 @@ export function useChat(d: Report) {
   }
 
   return { chats, active, turns, mode, input, edit, method, setMethod, error, pending, matches, guide, canSend,
-    field, focus, open, remove, add, changeCase, send }
+    field, focus, open, remove, add, changeCase, send, reports, model, setModel, liveModels, busy, comparing, compareModel }
 }
 
 export type ChatState = ReturnType<typeof useChat>

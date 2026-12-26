@@ -3,8 +3,8 @@ import json
 from argparse import ArgumentParser
 
 from velari.inference import Translator
-from velari.language import SEED, WITHHELD, normal, splits, universe
-from velari.paths import ARTIFACTS, RESULTS, REVISION
+from velari.language import SEED, WITHHELD, normal, splits, train_digest, universe
+from velari.paths import ARTIFACTS, RESULTS, MODELS
 
 
 def summarise(rows, outputs):
@@ -18,15 +18,16 @@ def summarise(rows, outputs):
                 macro=round(100 * sum(v["correct"] / v["total"] for v in breakdown.values()) / len(breakdown), 2))
 
 
-def study(run, batch):
+def study(key, run, batch):
     rows = [r for r in universe() if r.group() == "future"]
     folder = ARTIFACTS / run
-    model = Translator(run)
-    report = {"run": run, "batch": batch, "revision": REVISION, "data_seed": SEED, "methods": {}}
+    model = Translator(key, run)
+    report = {"run": run, "batch": batch, "revision": MODELS[key].revision, "data_seed": SEED, "methods": {}}
     for arm in ("lora", "qlora"):
         meta = json.loads((folder / arm / "training.json").read_text(encoding="utf-8"))
         train, dev, _ = splits(count=meta["count"])
-        if set(rows).intersection(train + dev) or meta["revision"] != REVISION:
+        if (set(rows).intersection(train + dev) or meta["revision"] != MODELS[key].revision
+                or meta["train_digest"] != train_digest(train)):
             raise ValueError("Check dataset overlap and base model revision")
         model.select(arm)
         outputs = []
@@ -44,7 +45,8 @@ def study(run, batch):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--run", default="main")
+    parser.add_argument("--model", choices=MODELS, default="qwen")
+    parser.add_argument("--run")
     parser.add_argument("--batch", type=int, default=64)
     args = parser.parse_args()
-    study(args.run, args.batch)
+    study(args.model, args.run or args.model, args.batch)

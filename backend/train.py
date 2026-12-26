@@ -3,8 +3,8 @@ import argparse
 import json
 from time import perf_counter
 
-from velari.language import SEED, splits
-from velari.paths import ARTIFACTS, MODEL, REVISION, configure
+from velari.language import SEED, splits, train_digest
+from velari.paths import ARTIFACTS, MODELS, STUDY_EPOCHS, configure
 from velari.prompts import chat
 
 configure()
@@ -38,11 +38,18 @@ def train(args):
     from transformers import get_cosine_schedule_with_warmup, set_seed
 
     quantized = args.method == "qlora"
+    checkpoint = MODELS[args.model]
+    if args.epoch_study:
+        if args.run or args.epochs != STUDY_EPOCHS[-1]:
+            raise ValueError("The epoch study uses its own folder and a 12-epoch learning-rate schedule")
+        args.run = f"epochs/{args.model}"
+    else:
+        args.run = args.run or args.model
     set_seed(args.seed)
     torch.cuda.reset_peak_memory_stats()
     setup_start = perf_counter()
     model, tokenizer = FastLanguageModel.from_pretrained(
-        model_name=str(MODEL), max_seq_length=128, dtype=torch.bfloat16,
+        model_name=str(checkpoint.path), max_seq_length=128, dtype=torch.bfloat16,
         load_in_4bit=quantized, load_in_16bit=not quantized, local_files_only=True,
         device_map={"": 0},
     )
@@ -72,7 +79,8 @@ def train(args):
     model.config.use_cache = False
     output = ARTIFACTS / args.run / args.method
     output.mkdir(parents=True, exist_ok=True)
-    metadata = dict(vars(args), revision=REVISION, gpu=torch.cuda.get_device_name(),
+    metadata = dict(vars(args), revision=checkpoint.revision, train_digest=train_digest(training),
+                    gpu=torch.cuda.get_device_name(),
                     base_dtype=str(projection.dtype), four_bit_layers=four_bit,
                     trainable=sum(p.numel() for p in trainable), steps=steps,
                     setup_seconds=round(perf_counter() - setup_start, 2), history=[])
@@ -83,6 +91,7 @@ def train(args):
     torch.cuda.synchronize()
     start = perf_counter()
     validation_time = 0.0
+    snapshot_time = 0.0
     for epoch in range(args.epochs):
         order = torch.randperm(len(data), generator=generator).tolist()
         losses = []
@@ -96,6 +105,7 @@ def train(args):
                 loss.backward()
                 batch_loss += loss.detach().item()
             torch.nn.utils.clip_grad_norm_(trainable, 1.0, error_if_nonfinite=True)
+            last_lr = optimizer.param_groups[0]["lr"]
             optimizer.step()
             schedule.step()
             step += 1
@@ -105,6 +115,7 @@ def train(args):
 
         torch.cuda.synchronize()
         val_start = perf_counter()
+        training_time = val_start - start - validation_time - snapshot_time
         model.eval()
         val_losses = []
         with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
@@ -112,33 +123,52 @@ def train(args):
                 batch = collate(dev[i:i + args.batch], tokenizer.pad_token_id)
                 val_losses.append(model(**batch).loss.item())
         model.train()
+        torch.cuda.synchronize()
         validation_time += perf_counter() - val_start
         record = {"epoch": epoch + 1, "train_loss": round(sum(losses) / len(losses), 5),
                   "validation_loss": round(sum(val_losses) / len(val_losses), 5)}
+        if args.epoch_study:
+            record.update(steps=step, learning_rate=last_lr, training_seconds=round(training_time, 2))
+            if epoch + 1 in STUDY_EPOCHS:
+                before_save = perf_counter()
+                path = output / f"epoch-{epoch + 1:02d}"
+                model.save_pretrained(str(path), safe_serialization=True)
+                torch.cuda.synchronize()
+                snapshot_time += perf_counter() - before_save
         metadata["history"].append(record)
         print(record, flush=True)
     torch.cuda.synchronize()
     metadata.update(
-        training_seconds=round(perf_counter() - start - validation_time, 2),
+        training_seconds=round(perf_counter() - start - validation_time - snapshot_time, 2),
         validation_seconds=round(validation_time, 2),
         peak_mib=round(torch.cuda.max_memory_allocated() / 2**20, 1),
         reserved_mib=round(torch.cuda.max_memory_reserved() / 2**20, 1),
     )
-    model.save_pretrained(str(output), safe_serialization=True)
-    metadata["adapter_mib"] = round((output / "adapter_model.safetensors").stat().st_size / 2**20, 2)
-    (output / "training.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    if args.epoch_study:
+        metadata["snapshot_seconds"] = round(snapshot_time, 2)
+    else:
+        model.save_pretrained(str(output), safe_serialization=True)
+        metadata["adapter_mib"] = round((output / "adapter_model.safetensors").stat().st_size / 2**20, 2)
+    staged = output / "training.json.tmp"
+    staged.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    staged.replace(output / "training.json")
     print(json.dumps(metadata), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("method", choices=["lora", "qlora"])
-    parser.add_argument("--run", default="main")
+    parser.add_argument("--model", choices=MODELS, default="qwen")
+    parser.add_argument("--run", help="Adapter folder (defaults to the model key)")
     parser.add_argument("--count", type=int, default=1024)
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--accumulate", type=int, default=2)
-    parser.add_argument("--epochs", type=int, default=4)
+    parser.add_argument("--epochs", type=int)
+    parser.add_argument("--epoch-study", action="store_true", help="Save seven checkpoints in a separate 12-epoch study")
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument("--lr", type=float, default=0.0005)
     parser.add_argument("--seed", type=int, default=SEED)
-    train(parser.parse_args())
+    args = parser.parse_args()
+    if args.epochs is None:
+        args.epochs = STUDY_EPOCHS[-1] if args.epoch_study else 4
+    train(args)

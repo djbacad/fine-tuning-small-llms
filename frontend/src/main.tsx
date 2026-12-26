@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ChartColumn, Cpu, Download, FileJson, FlaskConical, Languages, LibraryBig, Menu, MessageSquare,
+  ChartColumn, ClipboardCheck, Cpu, Download, FileJson, FlaskConical, Languages, LibraryBig, Menu, MessageSquare,
   PanelLeftClose, PanelLeftOpen, PanelRight, Plus, SquarePen, X,
 } from 'lucide-react'
 import '@fontsource-variable/manrope'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
-import { downloadUrl, exportCSV } from './data'
-import type { Group, Metric, Report, Trial } from './data'
+import { downloadUrl, exportCSV, loadReports, modelName } from './data'
+import type { Group, Metric, Model, Reports, Trial } from './data'
+import { ModelPicker } from './ModelPicker'
+import { epochUrl, exportEpochCSV, loadStudies, type Studies } from './epochData'
 import { Training } from './Study'
 import { LanguagePanel, type GuideTab } from './LanguagePanel'
 import { Benchmark } from './Benchmark'
+import { Results, exportResultsCSV } from './Results'
 import { Translator, Examples } from './Translator'
 import { useChat } from './useChat'
 import './style.css'
@@ -21,37 +24,50 @@ const pages = [
   { key: 'translator', title: 'Translator', icon: Languages },
   { key: 'benchmark', title: 'Benchmark', icon: ChartColumn },
   { key: 'training', title: 'Training', icon: FlaskConical },
+  { key: 'results', title: 'Results & Conclusion', icon: ClipboardCheck },
 ] as const
 
-// Old #language and #dictionary bookmarks now open the guide alongside the translator.
+// Old #language and #dictionary bookmarks open the guide from the translator.
 function readRoute() {
-  const [key, section = key] = location.hash.slice(1).split('/')
+  const parts = location.hash.slice(1).split('/')
+  const key = parts[0], section = parts.at(-1)
   const page = pages.find(p=>p.key===key)?.key || 'translator'
   const guide: GuideTab | null = section==='language' ? 'grammar' : section==='dictionary' ? 'dictionary' : null
-  return {page,guide}
+  return {page,guide,baseline:page==='training' && parts[1]==='benchmark'}
 }
 
-const viewport = () => window.innerWidth<=860 ? 'small' : window.innerWidth<=1180 ? 'medium' : 'wide'
+const narrowScreen = window.matchMedia('(max-width:860px)')
 
-function App({d}: {d: Report}) {
-  const [{page,guide}, setRoute] = useState(readRoute)
-  const [size, setSize] = useState(viewport)
-  const overlay = size==='small'
-  const compact = overlay || (size==='medium' && !!guide)
+function App({reports}: {reports: Reports}) {
+  const [{page,guide,baseline}, setRoute] = useState(readRoute)
+  const path = baseline ? 'training/benchmark' : page
+  const epochView = page==='training' && !baseline
+  const needsStudies = epochView || page==='results'
+  const [studies,setStudies] = useState<Studies | null | undefined>()
+  const [compact, setCompact] = useState(narrowScreen.matches)
   const [collapsed, setCollapsed] = useState(false)
   const [mobile, setMobile] = useState(false)
   const [examples, setExamples] = useState(false)
   const [group, setGroup] = useState<Group>('future')
   const [index, setIndex] = useState(0)
   const [metric, setMetric] = useState<Metric>('exact')
-  const chat = useChat(d)
+  const chat = useChat(reports)
+  const d = reports[chat.model]
   const scroll = useRef<HTMLDivElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const inChat = page === 'translator'
   const title = pages.find(p => p.key === page)!.title
   const list = d.cases.filter(c => c.group === group)
-  const busy = !!chat.pending
+  const busy = chat.busy
+
+  useEffect(()=>{
+    if(!needsStudies || studies!==undefined) return
+    let active = true
+    loadStudies(reports).then(data=>{if(active) setStudies(data)})
+      .catch(()=>{if(active) setStudies(null)})
+    return ()=>{active=false}
+  },[needsStudies,reports,studies])
 
   useEffect(() => {
     function navigate() {
@@ -59,51 +75,47 @@ function App({d}: {d: Report}) {
       setMobile(false)
       setExamples(false)
     }
-    function resize() {
-      const next = viewport()
-      if (next!==size) {
-        // A modal guide and an open navigation drawer must never compete for focus.
-        setMobile(false)
-        setSize(next)
-      }
+    function resize(e: MediaQueryListEvent) {
+      setMobile(false)
+      setCompact(e.matches)
     }
     window.addEventListener('hashchange', navigate)
-    window.addEventListener('resize', resize)
+    narrowScreen.addEventListener('change', resize)
     return () => {
       window.removeEventListener('hashchange', navigate)
-      window.removeEventListener('resize', resize)
+      narrowScreen.removeEventListener('change', resize)
     }
-  }, [size])
+  }, [])
 
   useEffect(() => {
     document.title = title + ' · Velari Lab'
     scroll.current?.scrollTo(0, 0)
-  }, [title])
+  }, [title,path])
 
   function showGuide(tab: GuideTab) {
     const section = tab==='grammar' ? 'language' : 'dictionary'
-    const url = '#' + (inChat ? '' : page+'/') + section
+    const url = '#' + (inChat ? '' : path+'/') + section
     // One Back press closes the whole guide, even after switching tabs.
     if (guide) history.replaceState(history.state,'',url)
     else history.pushState({openedGuide:true},'',url)
-    setRoute({page,guide:tab})
+    setRoute({page,guide:tab,baseline})
   }
   function closeGuide() {
     if (history.state?.openedGuide) history.back()
     else {
-      history.replaceState(null,'','#'+page)
-      setRoute({page,guide:null})
+      history.replaceState(null,'','#'+path)
+      setRoute({page,guide:null,baseline})
     }
   }
 
   useEffect(()=>{
-    if (!guide || overlay || mobile || examples) return
+    if (!guide || compact || examples) return
     function escape(e:KeyboardEvent) {
       if (e.key==='Escape' && !e.defaultPrevented) closeGuide()
     }
     document.addEventListener('keydown',escape)
     return ()=>document.removeEventListener('keydown',escape)
-  },[page,guide,overlay,mobile,examples])
+  },[page,guide,compact,examples])
 
   function closeMenu() {
     setMobile(false)
@@ -131,10 +143,22 @@ function App({d}: {d: Report}) {
     chat.add(row, 'saved', compare)
   }
   function trySentence(english: string) {
-    if (!inChat) location.hash = overlay ? 'translator' : 'language'
-    else if (overlay) closeGuide()
+    if (!inChat) location.hash = 'translator'
+    else closeGuide()
     chat.edit(english)
     chat.focus()
+  }
+  function inspectResult(model:Model, group:Group, index=0) {
+    chat.setModel(model)
+    setGroup(group)
+    setIndex(index)
+    setMetric('exact')
+    location.hash = 'benchmark'
+  }
+  function exportPage() {
+    if (page==='results' && studies) exportResultsCSV(reports,studies)
+    else if (epochView && studies) exportEpochCSV(studies)
+    else exportCSV(reports)
   }
   const status = chat.mode === 'checking' ? 'Connecting…' : chat.mode === 'live' ? 'Live translations' : 'Saved results'
 
@@ -172,17 +196,18 @@ function App({d}: {d: Report}) {
         })}
       </div>
       <div className="side-bottom">
-        <a className="report-link" href={downloadUrl} download="velari-report.json">
-          <FileJson size={17}/>Download run data<Download size={15}/>
+        <a className="report-link" href={epochView ? epochUrl(chat.model) : downloadUrl(chat.model)}
+          download={`velari-${epochView?'epochs-':''}${chat.model}.json`}>
+          <FileJson size={17}/>{epochView?'Download epoch data':'Download run data'}<Download size={15}/>
         </a>
         <div className="model-status">
           <span><Cpu size={19}/></span>
-          <div><b>{d.model.split('/').pop()}</b><small><span className={'dot '+chat.mode}/>{status}</small></div>
+          <div><b>{modelName(chat.model)}</b><small><span className={'dot '+chat.mode}/>{status}</small></div>
         </div>
       </div>
     </aside>
     <main inert={mobile} className={inChat ? 'chat-page' : 'lab-page'}>
-      <header className="topbar">
+      <header className={page==='results'?'topbar results-topbar':'topbar'}>
         <div>
           <button ref={menuButton} className="icon-btn mobile-toggle" aria-label="Open navigation"
             aria-controls="sidebar" aria-expanded={mobile} onClick={()=>setMobile(true)}><Menu size={20}/></button>
@@ -195,10 +220,12 @@ function App({d}: {d: Report}) {
             title="Browse examples" onClick={()=>setExamples(true)}>
             <LibraryBig size={16}/><span>Browse examples</span>
           </button> : <button className="button secondary-action" aria-label="Export CSV" title="Export CSV"
-            onClick={()=>exportCSV(d)}><Download size={16}/><span>Export CSV</span></button>}
-          <button className="button guide-toggle" aria-expanded={!!guide}
+            disabled={needsStudies && (studies===undefined || (epochView && studies===null))}
+            onClick={exportPage}>
+            <Download size={16}/><span>{page==='results' && studies===null?'Benchmark CSV':'Export CSV'}</span></button>}
+          <button className="button guide-toggle" aria-expanded={!!guide} aria-label="Language"
             aria-controls="language-panel" onClick={()=>guide ? closeGuide() : showGuide('dictionary')}>
-            <PanelRight size={17}/>Language
+            <PanelRight size={17}/><span>Language</span>
           </button>
         </div>
       </header>
@@ -206,21 +233,24 @@ function App({d}: {d: Report}) {
         showGuide={showGuide}/> :
         <div className="workspace-scroll" ref={scroll}>
           <div className="shell">
-            {page==='benchmark' && <Benchmark d={d} group={group} chooseGroup={g=>{setGroup(g);setIndex(0)}}
+            {page==='benchmark' && <Benchmark d={d} reports={reports} picker={<ModelPicker {...chat}/>}
+              group={group} chooseGroup={g=>{setGroup(g);setIndex(0)}}
               index={index} list={list} row={list[index]} chooseCase={setIndex} metric={metric} setMetric={setMetric}
               pending={busy} compare={()=>showExample(list[index], true)}/>}
-            {page==='training' && <Training d={d}/>}
+            {page==='training' && <Training d={d} reports={reports} baseline={baseline}
+              studies={studies} picker={<ModelPicker {...chat}/>}/>}
+            {page==='results' && <Results reports={reports} studies={studies} d={d}
+              picker={<ModelPicker {...chat}/>} inspect={inspectResult} pending={busy}/>}
           </div>
         </div>}
     </main>
-    {guide && <LanguagePanel d={d} tab={guide} select={showGuide} busy={busy} inert={mobile}
-      overlay={overlay} close={closeGuide} onTry={trySentence}/>}
+    {guide && <LanguagePanel d={d} tab={guide} select={showGuide} busy={busy}
+      modal={compact} close={closeGuide} onTry={trySentence}/>}
     {examples && <Examples d={d} onClose={()=>setExamples(false)} pick={row=>showExample(row)}/>}
   </div>
 }
 
 const root = createRoot(document.getElementById('root')!)
 root.render(<main className="shell">Loading recorded translations…</main>)
-fetch(downloadUrl).then(r=>{if(!r.ok) throw Error();return r.json()})
-  .then(d=>root.render(<App d={d}/>))
-  .catch(()=>root.render(<main className="shell"><p role="alert">Could not load the benchmark data. Rebuild the viewer with results/main.json.</p></main>))
+loadReports().then(reports=>root.render(<App reports={reports}/>))
+  .catch(()=>root.render(<main className="shell"><p role="alert">Could not load matching benchmark data. Rebuild the viewer with all three model reports.</p></main>))
