@@ -1,11 +1,9 @@
 /* The benchmark summary covers all models. The lookup controls apply to the paired examples. */
 .results .text-link {width:fit-content;font-size:13px}
 .results .eyebrow {color:var(--green)}
-.results .result-overview,.results .study-summary {
-  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);
-  gap:clamp(28px,5cqi,72px);align-items:center
-}
 .results .result-overview {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);
+  gap:clamp(28px,5cqi,72px);align-items:center;
   background:linear-gradient(112deg,#123f38,#114d40 73%,#144a3d);
   border-color:#134b3e;color:white;padding:26px 32px
 }
@@ -59,35 +57,24 @@
 .result-example code {font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
 .result-example>div:first-of-type code {color:var(--green);font-weight:500}
 .lookup-examples .text-link {margin-top:auto}
-.results .study-summary {margin-top:20px}
-.results p.study-summary {display:block}
-.study-summary h2 {margin-top:7px}
-.study-summary p,.result-scope p {margin-top:8px;font-size:14px}
-.study-summary p strong {color:var(--ink);font-weight:760}
-.study-summary p.small {font-size:13px}
-.study-summary .text-link,.result-scope .text-link {margin-top:15px}
-.study-summary table {margin-top:12px}
-.study-summary :is(td,th) {padding:10px;position:static}
-.study-summary th:first-child {padding-left:10px;border-right:none}
-.study-summary b {font-weight:500}
 .result-scope {padding:26px 0 0}
-.result-scope p {max-width:96ch}
+.result-scope p {max-width:96ch;margin-top:8px;font-size:14px}
 .result-scope strong {color:var(--ink);font-weight:750}
+.result-scope .text-link {margin-top:15px}
 @container lab (max-width:1060px) {
-  .results .result-overview,.results .study-summary {gap:24px;padding:22px}
+  .results .result-overview {gap:24px;padding:22px}
   .task-leaders button {gap:9px;grid-template-columns:minmax(142px,1.1fr) minmax(48px,1fr) 44px 15px}
   .result-pair {gap:14px}
   .result-overview p {font-size:14px}
-  .study-summary :is(td,th) {padding-inline:6px}
 }
 @container lab (max-width:850px) {
-  .results .result-overview,.result-pair,.results .study-summary {grid-template-columns:minmax(0,1fr)}
+  .results .result-overview,.result-pair {grid-template-columns:minmax(0,1fr)}
   .result-pair .bar {max-width:100%}
   .lookup-examples .case-nav {margin-top:0}
   .task-leaders button {grid-template-columns:minmax(170px,1fr) 1.4fr 42px 16px}
 }
 @container lab (max-width:620px) {
-  .results .result-overview,.results .study-summary {padding:18px;gap:21px}
+  .results .result-overview {padding:18px;gap:21px}
   .results h1 {font-size:27px;text-wrap:balance}
   .task-leaders button {gap:9px;grid-template-columns:minmax(132px,1.3fr) minmax(30px,1fr) 37px 14px;font-size:13px}
   .task-leaders b {font-size:15px}
@@ -99,12 +86,9 @@
   .result-example span {font-size:12px}
   .result-example strong {font-size:18px}
   .result-example code {font-size:13px}
-  .results .study-summary {margin-top:14px}
-  .results .study-summary :is(td,th) {padding:9px 5px;font-size:12px}
   .result-scope {padding-top:20px}
 }
 @container lab (max-width:370px) {
-  .results .study-summary :is(td,th) {font-size:11px;padding-inline:3px}
   .results .eyebrow,.lookup-examples .case-nav>span {font-size:10px;letter-spacing:.7px}
   .result-example>div {grid-template-columns:minmax(0,1fr) 17px;gap:3px}
   .result-example>div span {grid-column:1/-1}

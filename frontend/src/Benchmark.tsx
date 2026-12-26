@@ -1,18 +1,11 @@
 import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight,
-  CircleCheck, CircleX, Gauge, Info } from 'lucide-react'
+  CircleCheck, CircleX, Gauge, Info, Layers, ListChecks } from 'lucide-react'
 import { correct, descriptions, explanation, fmt, groups, methods, metricNotes, metrics, modelKeys, modelName, models, pct } from './data'
 import type { Group, Method, Metric, Report, Reports, Trial } from './data'
 
 type Props = {
   d:Report, group:Group, chooseGroup:(g:Group)=>void, row:Trial, list:Trial[], index:number,
   chooseCase:(n:number)=>void
-}
-
-function GroupTabs({group,chooseGroup,d}:Props) {
-  return <div className="group-tabs" role="group" aria-label="Test group">
-    {groups.map(g=><button type="button" key={g} aria-pressed={group===g}
-      onClick={()=>chooseGroup(g)}>{d.groups[g]}</button>)}
-  </div>
 }
 
 function CaseNav({list,index,chooseCase}:Props) {
@@ -41,21 +34,36 @@ export function Benchmark(props:Props & {
   const {d,group,list,row,metric,setMetric} = props
   const best = Math.max(...methods.map(m=>d.scores[m][group][metric]))
   return <>
-    <div className="title">
+    <div className="title benchmark-heading">
       <div><h1>Translation benchmark</h1>
-      <p>Compare three models on the same sentences, training data and eight methods.</p></div>
-      {props.picker}
+        <p>Choose which sentences to test and how to grade the translations.</p>
+        <span className="count">{modelKeys.length} models <i/> {methods.length} methods <i/> {list.length} sentences per group</span>
+      </div>
+      <div className="benchmark-filters" role="group" aria-label="Benchmark settings">
+        {props.picker}
+        <label>Eval Group
+          <span className="method-picker">
+            <Layers size={16}/>{d.groups[group]}<ChevronDown size={14}/>
+            <select aria-label="Eval Group" value={group} onChange={e=>props.chooseGroup(e.target.value as Group)}>
+              {groups.map(g=><option key={g} value={g}>{d.groups[g]}</option>)}
+            </select>
+          </span>
+        </label>
+        <label>Eval Metric
+          <span className="method-picker">
+            <ListChecks size={16}/>{metrics[metric]}<ChevronDown size={14}/>
+            <select aria-label="Eval Metric" value={metric} onChange={e=>setMetric(e.target.value as Metric)}>
+              {Object.entries(metrics).map(([m,title])=><option key={m} value={m}>{title}</option>)}
+            </select>
+          </span>
+        </label>
+      </div>
     </div>
-    <div className="test-line"><GroupTabs {...props}/>
-      <span className="count">{list.length} cases <i/> {methods.length} methods</span></div>
     <div className="dashboard">
       <section className="card chart">
-        <div className="section-head"><h2>{d.groups[group]}</h2>
-          <label className="select">
-            <select aria-label="Score metric" value={metric} onChange={e=>setMetric(e.target.value as Metric)}>
-              {Object.entries(metrics).map(([m,title])=><option key={m} value={m}>{title}</option>)}
-            </select><ChevronDown size={16}/>
-          </label>
+        <div className="section-head">
+          <h2>{d.groups[group]}</h2>
+          <span className="small">{metrics[metric]}</span>
         </div>
         <p className="small">{explanation[group]}</p>
         <div className="bars">
@@ -81,6 +89,7 @@ export function Benchmark(props:Props & {
           <h2 className="target">{row.target}</h2>
         </div>
         <div className="mini">
+          <div className="eyebrow">Exact match</div>
           {(['lora','qlora'] as const).map(m=><div key={m}><span>{d.arms[m]}</span>
             <code title={row.outputs[m]}>{row.outputs[m] || 'Empty output'}</code>
             <Result row={row} method={m}/></div>)}

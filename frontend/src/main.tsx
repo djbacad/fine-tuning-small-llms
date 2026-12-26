@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ChartColumn, ClipboardCheck, Cpu, Download, FileJson, FlaskConical, Languages, LibraryBig, Menu, MessageSquare,
+  ChartColumn, ClipboardCheck, Cpu, Download, FileJson, FlaskConical, Info, Languages, LibraryBig, Menu, MessageSquare,
   PanelLeftClose, PanelLeftOpen, PanelRight, Plus, SquarePen, X,
 } from 'lucide-react'
 import '@fontsource-variable/manrope'
@@ -15,6 +15,7 @@ import { Training } from './Study'
 import { LanguagePanel, type GuideTab } from './LanguagePanel'
 import { Benchmark } from './Benchmark'
 import { Results, exportResultsCSV } from './Results'
+import { About } from './About'
 import { Translator, Examples } from './Translator'
 import { useChat } from './useChat'
 import './style.css'
@@ -25,6 +26,7 @@ const pages = [
   { key: 'benchmark', title: 'Benchmark', icon: ChartColumn },
   { key: 'training', title: 'Training', icon: FlaskConical },
   { key: 'results', title: 'Results & Conclusion', icon: ClipboardCheck },
+  { key: 'about', title: 'About', icon: Info },
 ] as const
 
 // Old #language and #dictionary bookmarks open the guide from the translator.
@@ -42,7 +44,6 @@ function App({reports}: {reports: Reports}) {
   const [{page,guide,baseline}, setRoute] = useState(readRoute)
   const path = baseline ? 'training/benchmark' : page
   const epochView = page==='training' && !baseline
-  const needsStudies = epochView || page==='results'
   const [studies,setStudies] = useState<Studies | null | undefined>()
   const [compact, setCompact] = useState(narrowScreen.matches)
   const [collapsed, setCollapsed] = useState(false)
@@ -62,12 +63,12 @@ function App({reports}: {reports: Reports}) {
   const busy = chat.busy
 
   useEffect(()=>{
-    if(!needsStudies || studies!==undefined) return
+    if(!epochView || studies!==undefined) return
     let active = true
     loadStudies(reports).then(data=>{if(active) setStudies(data)})
       .catch(()=>{if(active) setStudies(null)})
     return ()=>{active=false}
-  },[needsStudies,reports,studies])
+  },[epochView,reports,studies])
 
   useEffect(() => {
     function navigate() {
@@ -156,7 +157,7 @@ function App({reports}: {reports: Reports}) {
     location.hash = 'benchmark'
   }
   function exportPage() {
-    if (page==='results' && studies) exportResultsCSV(reports,studies)
+    if (page==='results') exportResultsCSV(reports)
     else if (epochView && studies) exportEpochCSV(studies)
     else exportCSV(reports)
   }
@@ -219,10 +220,10 @@ function App({reports}: {reports: Reports}) {
           {inChat ? <button className="button secondary-action" disabled={busy} aria-label="Browse examples"
             title="Browse examples" onClick={()=>setExamples(true)}>
             <LibraryBig size={16}/><span>Browse examples</span>
-          </button> : <button className="button secondary-action" aria-label="Export CSV" title="Export CSV"
-            disabled={needsStudies && (studies===undefined || (epochView && studies===null))}
+          </button> : page!=='about' && <button className="button secondary-action" aria-label="Export CSV" title="Export CSV"
+            disabled={epochView && !studies}
             onClick={exportPage}>
-            <Download size={16}/><span>{page==='results' && studies===null?'Benchmark CSV':'Export CSV'}</span></button>}
+            <Download size={16}/><span>Export CSV</span></button>}
           <button className="button guide-toggle" aria-expanded={!!guide} aria-label="Language"
             aria-controls="language-panel" onClick={()=>guide ? closeGuide() : showGuide('dictionary')}>
             <PanelRight size={17}/><span>Language</span>
@@ -233,14 +234,16 @@ function App({reports}: {reports: Reports}) {
         showGuide={showGuide}/> :
         <div className="workspace-scroll" ref={scroll}>
           <div className="shell">
-            {page==='benchmark' && <Benchmark d={d} reports={reports} picker={<ModelPicker {...chat}/>}
+            {page==='benchmark' && <Benchmark d={d} reports={reports} picker={<ModelPicker {...chat} label="Model"/>}
               group={group} chooseGroup={g=>{setGroup(g);setIndex(0)}}
               index={index} list={list} row={list[index]} chooseCase={setIndex} metric={metric} setMetric={setMetric}
               pending={busy} compare={()=>showExample(list[index], true)}/>}
             {page==='training' && <Training d={d} reports={reports} baseline={baseline}
               studies={studies} picker={<ModelPicker {...chat}/>}/>}
-            {page==='results' && <Results reports={reports} studies={studies} d={d}
+            {page==='results' && <Results reports={reports} d={d}
               picker={<ModelPicker {...chat}/>} inspect={inspectResult} pending={busy}/>}
+            {page==='about' && <About reports={reports} showGuide={showGuide}
+              inspect={g=>inspectResult(chat.model,g)} pending={busy}/>}
           </div>
         </div>}
     </main>

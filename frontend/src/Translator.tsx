@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowUp, ArrowUpRight, BookOpen, ChevronDown, ChevronLeft, ChevronRight,
-  CircleCheck, CircleX, Copy, Droplets, Drum, Pizza, Layers, LoaderCircle,
+  ArrowUp, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight,
+  CircleCheck, CircleX, Copy, Layers, LoaderCircle,
   Pencil, Search, Shuffle, Undo2, X,
 } from 'lucide-react'
 import { correct, descriptions, explanation, groups, methods, modelKeys, modelName, models, normalize } from './data'
 import { ModelPicker } from './ModelPicker'
+import { exampleIcon } from './exampleIcons'
 import type { Group, Method, Report, Trial } from './data'
 import type { ChatState, Turn } from './useChat'
 import type { GuideTab } from './LanguagePanel'
@@ -158,9 +159,9 @@ function Composer({d,chat,showExample,browse}: Props) {
 }
 
 const firstExamples = [
-  {group: 'future', text: 'We will drink water.', title: 'Future tense', icon: Droplets},
-  {group: 'remix', text: 'I like pizza.', title: 'New sentence', icon: Pizza},
-  {group: 'novel', text: 'I see the drums.', title: 'New vocabulary', icon: Drum},
+  {group: 'future', text: 'We will drink water.', title: 'Future tense'},
+  {group: 'remix', text: 'I like pizza.', title: 'New sentence'},
+  {group: 'novel', text: 'I see the drums.', title: 'New vocabulary'},
 ] as const
 
 function Home(props: Props) {
@@ -168,11 +169,11 @@ function Home(props: Props) {
   const [offset,setOffset] = useState(0)
   const {matches} = chat
   const cards = matches.length
-    ? matches.slice(0,3).map(row=>({row,title:d.groups[row.group],icon:BookOpen}))
-    : firstExamples.map(({group,text,title,icon})=>{
+    ? matches.slice(0,3).map(row=>({row,title:d.groups[row.group]}))
+    : firstExamples.map(({group,text,title})=>{
         const choices = d.cases.filter(c=>c.group===group)
         const start = Math.max(0,choices.findIndex(c=>c.english===text))
-        return {row:choices[(start+offset)%choices.length], title, icon}
+        return {row:choices[(start+offset)%choices.length], title}
       })
   return <div className="home-scroll">
     <div className="chat-home">
@@ -189,13 +190,14 @@ function Home(props: Props) {
           {!matches.length && <button onClick={()=>setOffset(n=>n+1)}><Shuffle size={14}/>Shuffle</button>}
         </div>
         <div className="starter-grid">
-          {cards.map(({row,title,icon:Icon})=>
-            <button key={row.english} onClick={()=>showExample(row)}>
-              <div><Icon size={19}/><ArrowUpRight size={15}/></div>
+          {cards.map(({row,title})=>{
+            const Icon = exampleIcon(row)
+            return <button key={row.english} onClick={()=>showExample(row)}>
+              <div><Icon size={19} aria-hidden="true"/><ArrowUpRight size={15}/></div>
               <strong>{row.english}</strong>
               <small>{title}</small>
             </button>
-          )}
+          })}
         </div>
       </section>
       {chat.mode==='saved' && <p className="mode-note">Start the local app with trained adapters to try new sentences.</p>}

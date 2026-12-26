@@ -174,7 +174,7 @@ function Comparison({studies,model,group,changeGroup}:GroupChoice & {studies:Stu
       <h2>Did eight more epochs help?</h2>
       <GroupMenu study={study} group={group} changeGroup={changeGroup} label="Compare test group"/>
     </div>
-    <p className="small">Both scores come from the same 12-epoch run. The separate four-epoch benchmark used a faster learning-rate decay.</p>
+    <p className="small">Each row compares two checkpoints from the same 12-epoch run. The four-epoch benchmark reduces the learning rate faster.</p>
     <div className="scroll"><table>
       <thead><tr><th>Model</th><th>Adapter</th><th>Epoch 4</th><th>Epoch 12</th>
         <th>Change</th><th>What changed?</th><th>Best observed</th><th>Extra training</th></tr></thead>
@@ -333,7 +333,7 @@ export function EpochAnalysis({studies,model}:{studies:Studies,model:Model}) {
       <p>Exact match counts the percentage of whole translations that match the reference. We ignore case, extra spaces and final periods. Select an epoch on the chart to see the model’s actual answers. The next change button finds a sentence where either method switches between right and wrong.</p>
       <p>Each model started from its original weights. LoRA trained a small set of extra weights with a 16-bit base model. QLoRA used a 4-bit base. They used the same 1,024 sentences and seed, 64 updates per epoch and a learning rate scheduled over 12 epochs. The first epoch includes any initial kernel compilation.</p>
       <p>We saved adapters at epochs {study.epochs.join(', ')}. Each used the same short instruction and greedy decoding with BF16 base weights. We measured loss at every epoch and generated translations only at saved checkpoints. Lines connect measurements.</p>
-      <p>Validation sentences cover familiar patterns. A checkpoint that does well on validation may struggle with new grammar. The 500 benchmark sentences are used for comparison only. The translator continues to use the original four-epoch adapters.</p>
+      <p>Validation sentences cover familiar patterns. A checkpoint that does well on validation may struggle with new grammar. The 500 benchmark sentences are used for comparison only. The translator uses the same four-epoch adapters as the benchmark.</p>
     </details>
   </div>
 }

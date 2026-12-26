@@ -3,32 +3,25 @@ import { ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Circl
 import { correct, downloadCSV, fmt, methods, modelKeys, modelName, models, pct } from './data'
 import type { Group, Model, Report, Reports } from './data'
 import { adapters } from './epochData'
-import type { Adapter, Studies } from './epochData'
+import type { Adapter } from './epochData'
 import './results.css'
 
 // Replaying training sentences measures recall. Keep it out of the four unseen tasks.
 const tasks = ['remix','stack','future','novel'] as const
 const withRag = { lora:'lora_rag', qlora:'hybrid' } as const
-const comparisonEpochs = [4,12] as const
-type Task = typeof tasks[number]
 type Props = {
-  d:Report, reports:Reports, studies:Studies | null | undefined, picker:React.ReactNode,
+  d:Report, reports:Reports, picker:React.ReactNode,
   inspect:(key:Model, group:Group, index?:number)=>void, pending:boolean
 }
 
-function futureScore(studies:Studies,key:Model,method:Adapter,epoch:number) {
-  return studies[key].runs[method].checkpoints.find(c=>c.epoch===epoch)!.scores.future.exact
-}
-
-export function exportResultsCSV(reports:Reports, studies:Studies) {
+export function exportResultsCSV(reports:Reports) {
   const csv = ['experiment,epoch,model,method,group,n,exact_pct']
   for(const d of Object.values(reports)) {
-    const count = (g:Task)=>d.cases.filter(c=>c.group===g).length
-    for(const g of tasks) for(const m of methods) {
-      csv.push(['benchmark',d.training.lora.epochs,d.model,d.arms[m],d.groups[g],count(g),d.scores[m][g].exact].join(','))
-    }
-    for(const m of adapters) for(const n of comparisonEpochs) {
-      csv.push(['epoch_study',n,d.model,d.arms[m],d.groups.future,count('future'),futureScore(studies,d.key,m,n)].join(','))
+    for(const g of tasks) {
+      const count = d.cases.filter(c=>c.group===g).length
+      for(const m of methods) {
+        csv.push(['benchmark',d.training.lora.epochs,d.model,d.arms[m],d.groups[g],count,d.scores[m][g].exact].join(','))
+      }
     }
   }
   downloadCSV('velari-results.csv',csv)
@@ -161,38 +154,6 @@ function Lookup({d,picker,inspect,pending}:Props) {
   </>
 }
 
-function LongerTraining({studies,d}:Pick<Props,'studies'|'d'>) {
-  if(!studies) return studies===null ?
-    <p className="card study-summary" role="status">The longer training results are unavailable. The benchmark above is complete.</p> :
-    <p className="card study-summary" role="status">Loading the longer training experiment…</p>
-  const rows = modelKeys.map(key=>({
-    key, scores:adapters.map(m=>comparisonEpochs.map(n=>futureScore(studies,key,m,n)))
-  }))
-  const scores = rows.flatMap(row=>row.scores)
-  const improved = scores.filter(([start,end])=>end>start).length
-  const declined = scores.filter(([start,end])=>end<start).length
-  return <section className="card study-summary">
-    <div>
-      <div className="eyebrow">Separate 12-epoch experiment</div>
-      <h2>Did more training help?</h2>
-      <p>We tested four verbs that never appeared in the future tense during training.
-        From epoch 4 to 12, <strong>{improved} of {scores.length} runs improved</strong>, {declined} got worse and {scores.length-improved-declined} stayed level.</p>
-      <p className="small">Both scores come from the longer run. The original benchmark reduced the learning rate faster.</p>
-      <a className="text-link" href="#training">Explore checkpoints <ArrowRight size={15}/></a>
-    </div>
-    <div>
-      <h3>{d.groups.future} · Epoch 4 → 12</h3>
-      <table aria-label="Withheld futures by training duration">
-        <thead><tr><th>Model</th>{adapters.map(m=><th key={m}>{d.arms[m]}</th>)}</tr></thead>
-        <tbody>{rows.map(({key,scores})=><tr key={key}>
-          <th>{models[key].name}</th>
-          {scores.map(([a,b],i)=><td key={adapters[i]}>{pct(a)} → <b className={a<b?'good':a>b?'bad':''}>{pct(b)}</b></td>)}
-        </tr>)}</tbody>
-      </table>
-    </div>
-  </section>
-}
-
 export function Results(props:Props) {
   const {d,reports} = props
   const leaders = topByTask(reports)
@@ -209,7 +170,6 @@ export function Results(props:Props) {
     </div></div>
     <Overview {...props} leaders={leaders}/>
     <Lookup {...props}/>
-    <LongerTraining d={d} studies={props.studies}/>
     <section className="result-scope">
       <h2>What can we conclude?</h2>
       {leader && <p><strong>{modelName(leader)} led all four tasks</strong>, ahead of {modelKeys.filter(k=>k!==leader).map(modelName).join(' and ')}.

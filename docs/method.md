@@ -51,7 +51,7 @@ The original Qwen-only follow-up used a different 46-word grammar and exhaustive
 
 ## Epoch analysis
 
-The [checkpoint study](../scripts/epochs.ps1) asks how the same adapter changes as it practises longer. It starts six new runs from the original base models, one per model and training method. Each uses the same training examples, seeded ordering, adapter settings and 128 validation sentences as the main benchmark. One pass through 1,024 sentences at 16 per update takes 64 updates.
+The experiment uses two training schedules for each model and adapter. The four-epoch schedule compares translation methods. The [12-epoch schedule](../scripts/epochs.ps1) tracks how each adapter changes with practice. Both start from the same base models and use the same training examples, seeded ordering, adapter settings and 128 validation sentences. One pass through 1,024 sentences at 16 per update takes 64 updates.
 
 | Schedule | Total updates | Warm-up updates | Saved epochs | Used for |
 |---|---:|---:|---|---|
